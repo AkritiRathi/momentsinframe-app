@@ -42,3 +42,4 @@ yarn-error.*
 
 # copy of the memory RULES.md, loaded by Claude Code; never on GitHub
 /.claude/rules/
+/.server-test/

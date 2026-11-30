@@ -37,6 +37,20 @@ type Props<T> = {
   actions?: { canDelete: boolean; onDelete: () => void; onDownload: () => void; onShare: () => void };
   /** The photo screens' standard bottom text. */
   caption?: { uploadedBy?: string | null; takenAt?: string | null };
+  /**
+   * Bottom right, beside the caption (2026-11-30, Report a photo): Report,
+   * "Reported" or "Reported by {n}" — lib/useReportPhoto.tsx decides. null = no
+   * button (the space stays, so the photo does not jump). Omit: the Recycle bin.
+   */
+  report?: { label: string; greyed: boolean; onPress?: () => void } | null;
+  /**
+   * Something is open on top (the report pop-up, the Reported viewer): the
+   * photo gets the same "busy" signal as during a download, but no cover. That
+   * stops swipe-down closing it; it does not stop sideways swipes.
+   */
+  covered?: boolean;
+  /** Android's back button. Omit = close, as before. */
+  onBack?: () => void;
   /** A screen's own bottom area instead of `caption` (the Recycle bin). */
   footer?: ReactNode;
   /** Drawn last, inside the Modal (alerts, permission prompts) so they are not hidden behind it. */
@@ -57,7 +71,7 @@ export default function PhotoLightbox<T>(p: Props<T>) {
     </TouchableOpacity>
   );
   return (
-    <Modal visible={p.visible} animationType="fade" onRequestClose={p.onClose}>
+    <Modal visible={p.visible} animationType="fade" onRequestClose={p.onBack ?? p.onClose}>
       <GestureHandlerRootView style={styles.inner}>
         <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
           <Text style={styles.counter}>{p.items.length > 0 ? `${Math.min(p.index, p.items.length - 1) + 1} / ${p.items.length}` : ''}</Text>
@@ -96,7 +110,7 @@ export default function PhotoLightbox<T>(p: Props<T>) {
               getUri={p.getUri}
               onIndexChange={p.onIndexChange}
               onClose={p.onClose}
-              busy={!!busy}
+              busy={!!busy || !!p.covered}
               onLoadingChange={p.onLoadingChange}
             />
           )}
@@ -110,17 +124,31 @@ export default function PhotoLightbox<T>(p: Props<T>) {
         </View>
         {p.footer ?? (
           <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
-            {!!p.caption?.uploadedBy && (
-              <Text style={styles.footerLine1}>Uploaded by {p.caption.uploadedBy}</Text>
-            )}
-            {!!p.caption?.takenAt && (
-              <Text style={styles.footerLine2}>
-                {'Taken on '}{new Date(p.caption.takenAt).toLocaleString('en-IN', {
-                  day: '2-digit', month: 'short', year: 'numeric',
-                  hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata',
-                })}
-              </Text>
-            )}
+            <View style={[styles.footerRow, p.report !== undefined && styles.footerRowTall]}>
+              <View style={styles.footerText}>
+                {!!p.caption?.uploadedBy && (
+                  <Text style={styles.footerLine1}>Uploaded by {p.caption.uploadedBy}</Text>
+                )}
+                {!!p.caption?.takenAt && (
+                  <Text style={styles.footerLine2}>
+                    {'Taken on '}{new Date(p.caption.takenAt).toLocaleString('en-IN', {
+                      day: '2-digit', month: 'short', year: 'numeric',
+                      hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata',
+                    })}
+                  </Text>
+                )}
+              </View>
+              {p.report && (
+                <TouchableOpacity
+                  style={[styles.btn, (p.report.greyed || !!busy) && { opacity: 0.4 }]}
+                  disabled={!!busy || !p.report.onPress}
+                  onPress={p.report.onPress}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Text style={styles.btnText}>{p.report.label}</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
         )}
         {covering && (
@@ -156,6 +184,10 @@ const styles = StyleSheet.create({
   photoCover: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'center', alignItems: 'center', gap: 12 },
   photoCoverText: { fontSize: 14, fontWeight: '700', color: Colors.white },
   footer: { paddingHorizontal: 16, paddingTop: 10 },
+  footerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  // The height of the button, so the photo stays the same size with or without it.
+  footerRowTall: { minHeight: 36 },
+  footerText: { flex: 1 },
   footerLine1: { fontSize: 13, color: '#ccc', marginBottom: 2 },
   footerLine2: { fontSize: 12, color: '#888' },
   cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 10, justifyContent: 'center', alignItems: 'center', gap: 12 },

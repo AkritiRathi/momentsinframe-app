@@ -1,4 +1,5 @@
 import { deletePhotos } from './api';
+import { notDeletedText } from './reports';
 
 // ⭐ THE APP'S ONE DELETE QUESTION + ACTION (2026-10-30, the user's yes: "make
 // delete universal"). ALL FOUR Delete buttons call this — event screen
@@ -12,20 +13,41 @@ import { deletePhotos } from './api';
 //                         the event's ⚙️ menu → Recycle bin.
 //   Delete permanently  — red. TODAY'S delete, unchanged.
 //   Cancel              — last.
+//
+// ⭐ 2026-11-30 (Report a photo): the Delete buttons now call it through
+// lib/useDeletePhotos.tsx, which shows the Organiser the Reported viewer first.
+// The question, its words and its order are unchanged. New: `skipped` — photos
+// the server left alone because they still wait for the Organiser (they must
+// stay on screen) — and V3 after the delete when any were left.
 
 type AlertButton = { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void };
-type ShowAlert = (title: string, message?: string, buttons?: AlertButton[]) => void;
+type ShowAlert = (title: string, message?: string, buttons?: AlertButton[], detail?: string, rowButtons?: boolean, justify?: boolean, backCloses?: boolean) => void;
 
-export function askAndDeletePhotos(opts: {
+export type DeleteRequest = {
   slug: string;
   photoIds: string[];
   showAlert: ShowAlert;
-  /** Runs only after the server confirmed the delete. */
-  onDeleted: (mode: 'recycle' | 'permanent') => void | Promise<void>;
+  /**
+   * Runs only after the server confirmed the delete. ⛔ `skipped` = photos that
+   * were NOT deleted: a screen that removes photos itself must keep these.
+   */
+  onDeleted: (mode: 'recycle' | 'permanent', skipped: string[]) => void | Promise<void>;
   /** Busy on/off while the request runs (optional). */
   setBusy?: (busy: boolean) => void;
-}): void {
-  const { slug, photoIds, showAlert, onDeleted, setBusy } = opts;
+  /** The Reported viewer was shown: the reported photos chosen to delete, … */
+  reviewed?: string[];
+  /** … and how many were kept there (counted in V3). */
+  keptInReview?: number;
+  /** After every answer, also a refusal: what is on screen may be old. */
+  afterAnswer?: () => void;
+};
+
+export function askAndDeletePhotos(opts: DeleteRequest): void {
+  const { slug, photoIds, showAlert, onDeleted, setBusy, reviewed, keptInReview = 0, afterAnswer } = opts;
+  // S11: Android's back button closes the question that follows the Reported
+  // viewer (= Cancel). Every other time it works as before.
+  const ask = (title: string, message: string, buttons: AlertButton[]) =>
+    showAlert(title, message, buttons, undefined, undefined, undefined, reviewed !== undefined);
   if (photoIds.length === 0) return;
   const one = photoIds.length === 1;
 
@@ -34,17 +56,21 @@ export function askAndDeletePhotos(opts: {
     try {
       // One call; the server reads the caller from the login token and
       // decides every permission itself.
-      const result = await deletePhotos(slug, photoIds, recycle);
+      const result = await deletePhotos(slug, photoIds, recycle, reviewed);
       if (result?.error) { showAlert('Error', result.error); return; }
-      await onDeleted(recycle ? 'recycle' : 'permanent');
+      const skipped = result?.skipped ?? [];
+      await onDeleted(recycle ? 'recycle' : 'permanent', skipped);
+      const notDeleted = keptInReview + skipped.length;
+      if (notDeleted > 0) showAlert(...notDeletedText(notDeleted));
     } catch {
       showAlert('Something went wrong', 'Please try again.');
     } finally {
       setBusy?.(false);
+      afterAnswer?.();
     }
   };
 
-  showAlert(
+  ask(
     one ? 'Delete this photo?' : `Delete ${photoIds.length} photos?`,
     // Short on purpose (the user, 2026-10-31: "everyone knows what Recycle bin is").
     'Deleting permanently cannot be undone.',
@@ -54,7 +80,7 @@ export function askAndDeletePhotos(opts: {
       // select Delete permanently, the user is not given a choice"). Same
       // question as the Recycle bin page. Move to Recycle bin stays one tap.
       { text: 'Delete permanently', style: 'destructive', onPress: () => {
-        showAlert('Delete permanently?', 'This cannot be undone.', [
+        ask('Delete permanently?', 'This cannot be undone.', [
           { text: 'Delete permanently', style: 'destructive', onPress: () => { void run(false); } },
           { text: 'Cancel', style: 'cancel' },
         ]);

@@ -3,7 +3,7 @@ import {
   View, Text, TouchableOpacity, Pressable, Modal, ActivityIndicator,
   Image, Dimensions, Platform, StyleSheet,
 } from 'react-native';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image as ExpoImage } from 'expo-image';
 import { FlashList, FlashListRef } from '@shopify/flash-list';
 import {
@@ -33,8 +33,11 @@ import { API_BASE_URL } from '../constants/config';
 import { Colors } from '../constants/colors';
 import { Typography } from '../constants/typography';
 import { useAlert } from '../lib/useAlert';
-import { askAndDeletePhotos } from '../lib/deletePrompt';
-import { markGalleryChanged } from '../lib/galleryRefresh';
+import { useDeletePhotos } from '../lib/useDeletePhotos';
+import { markGalleryChanged, photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
+import { useReportMarks } from '../lib/useReportMarks';
+import { useReportPhoto } from '../lib/useReportPhoto';
+import ReportedMark from '../components/ReportedMark';
 import { reportPerf, perfView, perfZipArrived } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -85,13 +88,14 @@ type ThumbProps = {
   flatIndex: number;
   thumbUrl: string | null;
   isSelected: boolean;
+  isReported: boolean;
   mode: 'normal' | 'delete' | 'download';
   onPress: (photoId: string, flatIndex: number) => void;
   onLongPress: (photoId: string) => void;
 };
 
 const PhotoThumb = memo(forwardRef<View, ThumbProps>(function PhotoThumb({
-  photoId, flatIndex, thumbUrl, isSelected, mode, onPress, onLongPress,
+  photoId, flatIndex, thumbUrl, isSelected, isReported, mode, onPress, onLongPress,
 }, ref) {
   return (
     <TouchableOpacity
@@ -106,6 +110,7 @@ const PhotoThumb = memo(forwardRef<View, ThumbProps>(function PhotoThumb({
         ? <ExpoImage source={{ uri: thumbUrl }} style={styles.thumbImage} contentFit="cover" cachePolicy="memory-disk" recyclingKey={photoId} onLoadStart={() => perfView.thumbStart(thumbUrl)} onLoad={() => perfView.thumbLoaded(thumbUrl)} /* ⏱ PERF */ />
         : <View style={styles.thumbSkeleton} />
       }
+      {isReported && <ReportedMark />}
       {mode !== 'normal' && (
         <View style={[styles.checkbox, isSelected && styles.checkboxSelected]}>
           {isSelected && <Text style={styles.checkboxTick}>✓</Text>}
@@ -129,7 +134,7 @@ export default function GuestUploadsScreen() {
   }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { showAlert, alertOverlay } = useAlert();
+  const { showAlert, alertOverlay, isAlertVisible, backAlert } = useAlert();
   // Photo permission before a full-screen Download, as on the Event screen (2026-11-08).
   const { requestAppPermission, primingOverlay } = useAppPermission();
 
@@ -228,6 +233,64 @@ export default function GuestUploadsScreen() {
   // project_download_progress_ui, UNIVERSAL VIEWER). Same rules (protected
   // item 5): direction locked once (dragAxis), 50 px sideways, zoom gating,
   // swipe-down 100 px / flick, blocked while busy, reset on every photo change.
+
+  // ⭐ REPORT A PHOTO (2026-11-30, the user's yes) — the same pieces as the
+  // Event screen; the rules and words are in lib/reports.ts.
+  const { role: reportRole, marks: reportMarks, reload: reloadReportMarks, noteReported } = useReportMarks(eventSlug);
+  const { deletePhotos, reviewOverlay, reviewOpen, backReview } = useDeletePhotos({
+    slug: eventSlug,
+    isOrganiser: (reportRole ?? viewerRole) === 'organiser',
+    showAlert,
+    getUri: id => photoUrls[id]?.displayUrl ?? photoUrls[id]?.thumbUrl ?? null,
+    requestUrls,
+    reloadMarks: reloadReportMarks,
+  });
+  const { buttonFor: reportButton, reportOverlay, reportOpen, backReport } = useReportPhoto({
+    slug: eventSlug,
+    role: reportRole,
+    marks: reportMarks,
+    showAlert,
+    onReported: noteReported,
+    onRefused: reloadReportMarks,
+    onOpenReported: photoId => {
+      setLightboxVisible(false); // so nothing covers the new page
+      router.push({ pathname: '/reported-photos', params: { slug: eventSlug, photoId } });
+    },
+  });
+  // Android's back button closes only what is on top (S11).
+  // An error on top of the report pop-up (its note is kept): back must not close
+  // the pop-up hidden under it. Inside the full-screen photo the phone asks only
+  // this rule. Every other pop-up works as before.
+  const backTop = (): boolean => backAlert() || (isAlertVisible && reportOpen) || backReport() || backReview();
+  // Photos removed in Reported Photos: taken out (and unticked) once on return.
+  const removedReadRef = useRef(photosRemovedSoFar());
+  useFocusEffect(useCallback(() => {
+    const gone = new Set(photosRemovedSince(eventSlug, removedReadRef.current));
+    removedReadRef.current = photosRemovedSoFar();
+    if (gone.size === 0) return;
+    setPhotos(prev => prev.filter(p => !gone.has(p.id)));
+    setSelected(prev => new Set([...prev].filter(id => !gone.has(id))));
+  }, [eventSlug]));
+
+  // Delete mode leaves out the photos this person may not delete because of a
+  // report. ⛔ `photos` itself is never split or filtered: the full-screen
+  // photo finds its photo by position in it, and opens only in normal mode,
+  // where these two lists are the same.
+  const shownPhotos = useMemo(
+    () => (mode === 'delete' ? photos.filter(p => !reportMarks[p.id]?.no_delete) : photos),
+    [mode, photos, reportMarks],
+  );
+  // "No photos to delete." replaces the list; when it comes back it starts at
+  // the top, so the position drag-to-select starts from must too.
+  useEffect(() => { if (shownPhotos.length === 0) scrollOffsetRef.current = 0; }, [shownPhotos]);
+  // Reported while ticked: hidden, so it must not stay ticked.
+  useEffect(() => {
+    if (mode !== 'delete') return;
+    setSelected(prev => {
+      const next = [...prev].filter(id => !reportMarks[id]?.no_delete);
+      return next.length === prev.size ? prev : new Set(next);
+    });
+  }, [mode, reportMarks]);
 
   // Fetch on mount
   useEffect(() => {
@@ -334,20 +397,20 @@ export default function GuestUploadsScreen() {
       }
     };
 
-    section(photos.filter(p => !p.isOther), 'Photo Gallery',
+    section(shownPhotos.filter(p => !p.isOther), 'Photo Gallery',
       photographersPhotos ? '(in file-name order)' : '(grouped by date · oldest first)', 'main');
     // ⚠ A DIFFERENT SUBTITLE ON PURPOSE: these photos are here BECAUSE their
     // date cannot be trusted, so "grouped by date" would be untrue. Same
     // wording the Event screen uses.
-    section(photos.filter(p => p.isOther), 'Other Photos Gallery',
+    section(shownPhotos.filter(p => p.isOther), 'Other Photos Gallery',
       '(no date info — sorted by upload time)', 'other');
 
     listDataRef.current = items;
     return items;
-  }, [photos, photographersPhotos]);
+  }, [shownPhotos, photographersPhotos]);
 
   // photoUrls is here so a row already on screen re-draws when its addresses arrive.
-  const flatListExtraData = useMemo(() => ({ selected, mode, photoUrls }), [selected, mode, photoUrls]);
+  const flatListExtraData = useMemo(() => ({ selected, mode, photoUrls, reportMarks }), [selected, mode, photoUrls, reportMarks]);
 
   const lightboxUrls = photos[lightboxIndex] ? photoUrls[photos[lightboxIndex].id] : undefined;
   const lightboxImageUrl = lightboxUrls?.displayUrl ?? lightboxUrls?.thumbUrl ?? null;
@@ -426,10 +489,10 @@ export default function GuestUploadsScreen() {
   }
 
   function selectAll() {
-    if (selected.size === photos.length) {
+    if (selected.size === shownPhotos.length) {
       setSelected(new Set());
     } else {
-      setSelected(new Set(photos.map(p => p.id)));
+      setSelected(new Set(shownPhotos.map(p => p.id)));
     }
   }
 
@@ -569,14 +632,14 @@ export default function GuestUploadsScreen() {
   }
 
   // ⭐ Both delete buttons on this screen use the ONE shared delete question
-  // (lib/deletePrompt.ts, 2026-10-30). What happens AFTER stays here.
+  // (lib/deletePrompt.ts, 2026-10-30), through lib/useDeletePhotos.tsx (the
+  // Organiser's Reported viewer, 2026-11-30). What happens AFTER stays here.
   async function handleLightboxDelete(photoId: string) {
-    askAndDeletePhotos({
-      slug: eventSlug,
+    deletePhotos({
       photoIds: [photoId],
-      showAlert,
       setBusy: setDeletingPhoto,
-      onDeleted: () => {
+      onDeleted: (_mode, skipped) => {
+        if (skipped.includes(photoId)) return; // not deleted: it stays on screen
         markGalleryChanged(eventSlug); // the event screen behind reloads on return
         const newPhotos = photos.filter(p => p.id !== photoId);
         if (newPhotos.length === 0) {
@@ -636,10 +699,8 @@ export default function GuestUploadsScreen() {
   async function handleDelete() {
     const ids = [...selected];
     if (ids.length === 0) return;
-    askAndDeletePhotos({
-      slug: eventSlug,
+    deletePhotos({
       photoIds: ids,
-      showAlert,
       setBusy: setDeletingBulk,
       onDeleted: async () => {
         markGalleryChanged(eventSlug); // the event screen behind reloads on return
@@ -1032,6 +1093,7 @@ export default function GuestUploadsScreen() {
               flatIndex={item.startIndex + colIdx}
               thumbUrl={photoUrls[photo.id]?.thumbUrl ?? null}
               isSelected={selected.has(photo.id)}
+              isReported={!!reportMarks[photo.id]?.mark}
               mode={mode}
               onPress={handleThumbPress}
               onLongPress={handleThumbLongPress}
@@ -1175,6 +1237,11 @@ export default function GuestUploadsScreen() {
           <View style={styles.centerBox}>
             <Text style={styles.emptyText}>No photos uploaded yet.</Text>
           </View>
+        ) : shownPhotos.length === 0 ? (
+          <View style={styles.centerBox}>
+            {/* Only because of reports: no reason given (S5). */}
+            <Text style={styles.emptyText}>No photos to delete.</Text>
+          </View>
         ) : (
           <View
             ref={flatListContainerRef}
@@ -1203,6 +1270,7 @@ export default function GuestUploadsScreen() {
           </View>
         )}
 
+        {!lightboxVisible && reviewOverlay}
         {alertOverlay}
       </GestureHandlerRootView>
 
@@ -1219,13 +1287,20 @@ export default function GuestUploadsScreen() {
         onLoadingChange={l => { imageLoadingRef.current = l; setImageLoading(l); perfView.fullLoading(l); /* ⏱ PERF */ }}
         busy={deletingPhoto ? 'delete' : downloadingPhoto ? 'download' : sharingPhoto ? 'share' : null}
         actions={{
-          canDelete: showDeleteBtn && !adminDeleteClosed,
+          canDelete: showDeleteBtn && !adminDeleteClosed && !reportMarks[photos[lightboxIndex]?.id ?? '']?.no_delete,
           onDelete: () => { const p = photos[lightboxIndex]; if (p) handleLightboxDelete(p.id); },
           onDownload: () => requestAppPermission('gallery', handleLightboxDownload, adminPhone || null),
           onShare: handleLightboxShare,
         }}
         caption={{ uploadedBy: photos[lightboxIndex]?.uploadedByName, takenAt: photos[lightboxIndex]?.takenAt }}
-        overlays={<>{lightboxVisible && primingOverlay}{alertOverlay}</>}
+        // Every photo here is this one guest's.
+        report={reportButton(photos[lightboxIndex] && {
+          id: photos[lightboxIndex].id,
+          mine: adminPhone ? guest.mobile === adminPhone : undefined,
+        })}
+        covered={reportOpen || reviewOpen}
+        onBack={() => { if (!backTop()) setLightboxVisible(false); }}
+        overlays={<>{lightboxVisible && primingOverlay}{lightboxVisible && reportOverlay}{lightboxVisible && reviewOverlay}{alertOverlay}</>}
       />
     </>
   );

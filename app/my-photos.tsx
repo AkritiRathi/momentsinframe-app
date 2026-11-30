@@ -7,7 +7,7 @@ import { Image as ExpoImage } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, runOnJS } from 'react-native-reanimated';
 import { FlashList, FlashListRef } from '@shopify/flash-list';
@@ -31,6 +31,10 @@ import { API_BASE_URL } from '../constants/config';
 import { Colors } from '../constants/colors';
 import { Typography } from '../constants/typography';
 import { useAlert } from '../lib/useAlert';
+import { photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
+import { useReportMarks } from '../lib/useReportMarks';
+import { useReportPhoto } from '../lib/useReportPhoto';
+import ReportedMark from '../components/ReportedMark';
 import { reportPerf, perfView, perfZipArrived } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -42,7 +46,9 @@ const THUMB_SIZE = Math.floor((SCREEN_WIDTH - GAP * (COLS + 1)) / COLS);
 const JPG_LIMIT = 40;
 
 // download_name: the ONE download name from the server (2026-11-08); missing → that photo's download fails.
-type Photo = { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null };
+// mine: this person uploaded it (from the server, 2026-11-30). ⛔ Missing =
+// unknown, never "not yours": then there is no Report button.
+type Photo = { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean };
 // Plan C: a row counts as "on screen" as soon as any of it shows.
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 1, minimumViewTime: 100 };
 // 'loading' = asking the server for this person's saved results; 'consent' =
@@ -72,12 +78,13 @@ type ThumbProps = {
   id: string;
   thumbUrl?: string;
   isSelected: boolean;
+  isReported: boolean;
   downloadMode: boolean;
   onPress: () => void;
   onLongPress: () => void;
 };
 const Thumb = memo(forwardRef<View, ThumbProps>(function Thumb(
-  { id, thumbUrl, isSelected, downloadMode, onPress, onLongPress }, ref
+  { id, thumbUrl, isSelected, isReported, downloadMode, onPress, onLongPress }, ref
 ) {
   return (
     <TouchableOpacity
@@ -92,6 +99,7 @@ const Thumb = memo(forwardRef<View, ThumbProps>(function Thumb(
         ? <ExpoImage source={{ uri: thumbUrl }} style={{ width: THUMB_SIZE, height: THUMB_SIZE }} contentFit="cover" recyclingKey={id} onLoadStart={() => perfView.thumbStart(thumbUrl)} onLoad={() => perfView.thumbLoaded(thumbUrl)} /* ⏱ PERF */ />
         : <View style={styles.thumbPlaceholder}><ActivityIndicator color={Colors.accent} /></View>
       }
+      {isReported && <ReportedMark />}
       {downloadMode && (
         <View style={[styles.checkbox, isSelected && styles.checkboxSelected]}>
           {isSelected && <Text style={styles.checkboxTick}>✓</Text>}
@@ -112,7 +120,7 @@ export default function MyPhotosScreen() {
   const photographerOrder = params.photographers === '1';
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { showAlert, alertOverlay } = useAlert();
+  const { showAlert, alertOverlay, isAlertVisible } = useAlert();
   // Photo permission before a full-screen Download, as on the Event screen (2026-11-08).
   const { requestAppPermission, primingOverlay } = useAppPermission();
   const [permission, requestPermission] = useCameraPermissions();
@@ -208,6 +216,39 @@ export default function MyPhotosScreen() {
   // Called here, below slug and idPhone, which it needs; above every early return.
   const { urls: photoUrls, request: requestUrls } = usePhotoUrls(slug, () => idPhone);
   const totalPhotos = parseInt(params.totalPhotos ?? '0', 10);
+
+  // ⭐ REPORT A PHOTO (2026-11-30, the user's yes) — the same pieces as the
+  // Event screen; the rules and words are in lib/reports.ts. ⛔ Every hook here
+  // is above the early returns (reference_hook_order_check.py).
+  const { role: reportRole, marks: reportMarks, reload: reloadReportMarks, noteReported } = useReportMarks(slug);
+  const { buttonFor: reportButton, reportOverlay, reportOpen, backReport } = useReportPhoto({
+    slug,
+    role: reportRole,
+    marks: reportMarks,
+    showAlert,
+    onReported: noteReported,
+    onRefused: reloadReportMarks,
+    onOpenReported: photoId => {
+      setLightboxVisible(false); // so nothing covers the new page
+      router.push({ pathname: '/reported-photos', params: { slug, photoId } });
+    },
+  });
+  // Android's back button closes only what is on top (S11).
+  // An error on top of the report pop-up (its note is kept): back must not close
+  // the pop-up hidden under it. Inside the full-screen photo the phone asks only
+  // this rule. Every other pop-up works as before.
+  const backTop = (): boolean => (isAlertVisible && reportOpen) || backReport();
+  // Photos removed in Reported Photos: taken out (and unticked) once on return.
+  const removedReadRef = useRef(photosRemovedSoFar());
+  useFocusEffect(useCallback(() => {
+    const gone = new Set(photosRemovedSince(slug, removedReadRef.current));
+    removedReadRef.current = photosRemovedSoFar();
+    if (gone.size === 0) return;
+    setPhotos(prev => prev.filter(p => !gone.has(p.id)));
+    setOtherPhotos(prev => prev.filter(p => !gone.has(p.id)));
+    setSelected(prev => new Set([...prev].filter(id => !gone.has(id))));
+  }, [slug]));
+  const listExtraData = useMemo(() => ({ photoUrls, reportMarks }), [photoUrls, reportMarks]);
 
   const allIds = useMemo(() => [
     ...photos.map(p => p.id),
@@ -1159,7 +1200,7 @@ export default function MyPhotosScreen() {
               data={listItems}
               keyExtractor={item => item.key}
               estimatedItemSize={THUMB_SIZE + GAP}
-              extraData={photoUrls}
+              extraData={listExtraData}
               onViewableItemsChanged={onViewableItemsChanged}
               viewabilityConfig={VIEWABILITY_CONFIG}
               contentContainerStyle={{ paddingBottom: 20 }}
@@ -1217,6 +1258,7 @@ export default function MyPhotosScreen() {
                             id={id}
                             thumbUrl={urls?.thumbUrl ?? null}
                             isSelected={selected.has(id)}
+                            isReported={!!reportMarks[id]?.mark}
                             downloadMode={downloadMode}
                             onPress={() => handleThumbPress(id, globalIndex)}
                             onLongPress={() => handleThumbLongPress(id)}
@@ -1255,7 +1297,10 @@ export default function MyPhotosScreen() {
           onShare: handleLightboxShare,
         }}
         caption={{ uploadedBy: currentLbPhoto?.uploaded_by_name, takenAt: currentLbPhoto?.taken_at }}
-        overlays={<>{lightboxVisible && primingOverlay}{alertOverlay}</>}
+        report={reportButton(currentLbPhoto && { id: currentLbPhoto.id, mine: currentLbPhoto.mine })}
+        covered={reportOpen}
+        onBack={() => { if (!backTop()) setLightboxVisible(false); }}
+        overlays={<>{lightboxVisible && primingOverlay}{lightboxVisible && reportOverlay}{alertOverlay}</>}
       />
 
       {downloadingBulk && (

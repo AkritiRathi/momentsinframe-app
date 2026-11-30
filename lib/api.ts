@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { API_BASE_URL } from '../constants/config';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getSessionToken, saveSessionToken, clearUserProfile } from './storage';
+import type { EventRole, ReportMarks, ReportStatus } from './reports';
 
 // Every request carries the login token issued at OTP verification, so the
 // server can read the caller's number from the token instead of trusting the
@@ -85,6 +86,21 @@ async function get(path: string, headers: Record<string, string> = {}) {
     const res = await fetch(`${API_BASE_URL}${path}`, { headers: await authHeaders(headers), signal });
     await handleUnauthorised(res);
     return res.json();
+  } finally {
+    clear();
+  }
+}
+
+// Like `get`, but the caller also needs the status: "no access" (403 / 404) is
+// not the same as "could not be read". Never throws: status 0 = no answer.
+async function getWithStatus(path: string): Promise<{ status: number; data: any }> {
+  const { signal, clear } = makeTimeout(15000);
+  try {
+    const res = await fetch(`${API_BASE_URL}${path}`, { headers: await authHeaders(), signal });
+    await handleUnauthorised(res);
+    return { status: res.status, data: await res.json() };
+  } catch {
+    return { status: 0, data: null };
   } finally {
     clear();
   }
@@ -262,8 +278,69 @@ export async function processUpload(eventSlug: string, stagingKey: string, origi
 // type error. Dropping to two arguments makes every stale call a compile error.
 // recycle: true → "Move to Recycle bin"; without it → "Delete permanently"
 // (today's delete, unchanged). Called only through lib/deletePrompt.ts.
-export async function deletePhotos(slug: string, photoIds: string[], recycle = false) {
-  return del(`/api/native/events/${slug}/photos`, recycle ? { photoIds, recycle: true } : { photoIds });
+// reviewed (2026-11-30, the Organiser only): the reported photos they chose to
+// delete in the Reported viewer. The answer's `skipped` = reported photos that
+// were left alone, still waiting for the Organiser.
+export async function deletePhotos(slug: string, photoIds: string[], recycle = false, reviewed: string[] = []): Promise<{ success?: boolean; skipped?: string[]; error?: string }> {
+  return del(`/api/native/events/${slug}/photos`, {
+    photoIds,
+    ...(recycle ? { recycle: true } : {}),
+    ...(reviewed.length > 0 ? { reviewed } : {}),
+  });
+}
+
+// ── Report a photo (2026-11-30, the user's yes) ──────────────────────────────
+// Who the person is and what they may do always comes from the login token.
+export async function reportPhoto(slug: string, photoId: string, note: string): Promise<{ success?: boolean; error?: string }> {
+  return post(`/api/native/events/${slug}/reports`, { photoId, note });
+}
+export async function withdrawReport(slug: string, photoId: string): Promise<{ success?: boolean; error?: string }> {
+  return del(`/api/native/events/${slug}/reports`, { photoId });
+}
+export async function decideReport(slug: string, photoId: string, decision: { decision: 'keep' } | { decision: 'remove'; how: 'bin' | 'delete' }, note: string): Promise<{ success?: boolean; error?: string }> {
+  return post(`/api/native/events/${slug}/reports/${photoId}/decision`, { ...decision, note }, 60000);
+}
+
+// 'refused' = the server answered that this person has no access (or the event
+// is gone): nothing to try again. 'failed' = no usable answer: try again.
+type Answer<T> = ({ kind: 'ok' } & T) | { kind: 'refused'; error: string } | { kind: 'failed' };
+const notOk = (status: number, data: any): { kind: 'refused'; error: string } | { kind: 'failed' } =>
+  (status === 403 || status === 404) && typeof data?.error === 'string'
+    ? { kind: 'refused', error: data.error } : { kind: 'failed' };
+const isRole = (v: unknown): v is EventRole => v === 'organiser' || v === 'coadmin' || v === 'user';
+
+/** Which photos carry a mark for this person, and their role now. Never throws. */
+export async function getReportMarks(slug: string): Promise<Answer<{ role: EventRole; marks: ReportMarks }>> {
+  const { status, data } = await getWithStatus(`/api/native/events/${slug}/reports?marks=1`);
+  return status === 200 && isRole(data?.role) && data.marks && typeof data.marks === 'object'
+    ? { kind: 'ok', role: data.role, marks: data.marks as ReportMarks } : notOk(status, data);
+}
+
+/** How many photos wait (the Organiser). null = could not be read: show no number. */
+export async function getReportedCount(slug: string): Promise<number | null> {
+  const { status, data } = await getWithStatus(`/api/native/events/${slug}/reports?count=1`);
+  return status === 200 && typeof data?.waiting === 'number' ? data.waiting : null;
+}
+
+// thumbUrl can be null (no small picture). `uploaded` never says who, how many or when.
+export type OrganiserReport = {
+  photoId: string; status: ReportStatus; thumbUrl: string | null; uploaderName: string | null; count: number;
+  reports: { name: string; note: string | null; organiserNote: string | null; reportedAt: string }[];
+};
+export type MyReport = { photoId: string; status: ReportStatus; thumbUrl: string | null; note: string | null; organiserNote: string | null };
+export type MyReportedPhoto = { photoId: string; status: ReportStatus; thumbUrl: string | null };
+export type ReportedPhotosData =
+  | { role: 'organiser'; photos: OrganiserReport[] }
+  | { role: 'coadmin' | 'user'; findMyPhotos: boolean; photosShown: boolean; reported: MyReport[]; uploaded: MyReportedPhoto[] };
+
+/** Reported Photos, for the person asking. Never throws. */
+export async function getReportedPhotos(slug: string): Promise<Answer<{ data: ReportedPhotosData }>> {
+  const { status, data } = await getWithStatus(`/api/native/events/${slug}/reports`);
+  const usable = status === 200 && isRole(data?.role) && (data.role === 'organiser'
+    ? Array.isArray(data.photos)
+    : Array.isArray(data.reported) && Array.isArray(data.uploaded)
+      && typeof data.findMyPhotos === 'boolean' && typeof data.photosShown === 'boolean');
+  return usable ? { kind: 'ok', data: data as ReportedPhotosData } : notOk(status, data);
 }
 
 // ── Recycle bin (2026-10-30) ─────────────────────────────────────────────────
@@ -487,7 +564,7 @@ export async function updateEventSettings(slug: string, organiserPhone: string, 
 // ⭐ ONE CHUNK of the face search (2026-11-01): pass `after` = the previous
 // chunk's `next` until `next` is null. `total` comes on the first chunk only;
 // `failed` = photos that could not be checked even after a retry.
-export async function findMyPhotos(slug: string, selfieBase64: string, adminPhone?: string, userMobile?: string, after?: string | null): Promise<{ photos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null }[]; otherPhotos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null }[]; total?: number | null; checked?: number; failed?: number; next?: string | null; preparing?: number; error?: string }> {
+export async function findMyPhotos(slug: string, selfieBase64: string, adminPhone?: string, userMobile?: string, after?: string | null): Promise<{ photos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; otherPhotos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; total?: number | null; checked?: number; failed?: number; next?: string | null; preparing?: number; error?: string }> {
   // MUST go through authHeaders: this route requires the login token since
   // 2026-10-08. It used a bare fetch and broke the moment the server started
   // enforcing — the exact trap the token work warned about.
@@ -507,7 +584,7 @@ export async function findMyPhotos(slug: string, selfieBase64: string, adminPhon
 // the screen. needsSelfie: true → no kept face in this event yet (show the
 // Agree screen). Otherwise the saved results — with one search by the kept
 // face first on the server when new photos were scanned since the last look.
-export async function findMyPhotosOpen(slug: string): Promise<{ needsSelfie?: boolean; photos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null }[]; otherPhotos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null }[]; preparing?: number; error?: string }> {
+export async function findMyPhotosOpen(slug: string): Promise<{ needsSelfie?: boolean; photos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; otherPhotos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; preparing?: number; error?: string }> {
   try {
     const res = await fetch(`${API_BASE_URL}/api/native/events/${slug}/find-my-photos`, {
       method: 'POST',

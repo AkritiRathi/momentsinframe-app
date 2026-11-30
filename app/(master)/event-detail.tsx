@@ -11,7 +11,7 @@ import { getOrganiserPassword } from '../../lib/auth';
 import { getUserProfile } from '../../lib/storage';
 import { showPermissionDeniedAlert, shouldShowDeniedAlert } from '../../lib/priming';
 import { useAppPermission } from '../../lib/permissions';
-import { extendEvent, deleteEvent, listCoadmins, addCoadmin, removeCoadmin, updateEventSettings, listAllowedGuests, addAllowedGuests, removeAllowedGuest, listJoinedGuestsForUser, setGuestBlocked, getFindMyPhotosStatus, FindMyPhotosStatus } from '../../lib/api';
+import { extendEvent, deleteEvent, listCoadmins, addCoadmin, removeCoadmin, updateEventSettings, listAllowedGuests, addAllowedGuests, removeAllowedGuest, listJoinedGuestsForUser, setGuestBlocked, getFindMyPhotosStatus, getReportedCount, FindMyPhotosStatus } from '../../lib/api';
 import { API_BASE_URL } from '../../constants/config';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
@@ -127,6 +127,17 @@ export default function EventDetailScreen() {
       read();
       return () => { stopped = true; if (timer) clearTimeout(timer); };
     }, [findMyPhotos, params.slug])
+  );
+
+  // ⭐ REPORTED PHOTOS (n) (2026-11-30): how many wait, read each time this
+  // page comes into view. Could not be read = no number, never a wrong one.
+  const [reportedCount, setReportedCount] = useState<number | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      let left = false;
+      getReportedCount(params.slug).then(n => { if (!left) setReportedCount(n); });
+      return () => { left = true; };
+    }, [params.slug])
   );
 
   useEffect(() => {
@@ -993,6 +1004,9 @@ export default function EventDetailScreen() {
             item in a ⚙️ gear menu at the top right.) */}
         <NavRow label="Manage Guests" onPress={() => {
           router.push({ pathname: '/manage-guests', params: { slug: params.slug, adminPhone: params.organiserPhone ?? '', viewerRole: 'organiser', userMobile: params.organiserPhone ?? '', eventName: params.name ?? '' } });
+        }} />
+        <NavRow label={reportedCount === null ? 'Reported Photos' : `Reported Photos (${reportedCount})`} onPress={() => {
+          router.push({ pathname: '/reported-photos', params: { slug: params.slug } });
         }} />
 
         <View style={styles.divider} />

@@ -15,6 +15,7 @@ type AlertConfig = {
   buttons: AlertButton[];
   rowButtons?: boolean;
   justify?: boolean;
+  backCloses?: boolean;
 };
 
 export function useAlert() {
@@ -22,15 +23,29 @@ export function useAlert() {
 
   useEffect(() => {
     if (!config) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (config.backCloses) setConfig(null);
+      return true;
+    });
     return () => sub.remove();
   }, [config]);
 
   // `justify` (2026-11-07, the user's yes): justified message text — used by
   // the download pop-ups. Since 2026-11-27 EVERY message is justified (see
   // alertStyles.message), so this option no longer changes anything.
-  function showAlert(title: string, message?: string, buttons: AlertButton[] = [{ text: 'OK' }], detail?: string, rowButtons?: boolean, justify?: boolean) {
-    setConfig({ title, message, detail, buttons, rowButtons, justify });
+  // `backCloses` (2026-11-30, S11): Android's back button closes this pop-up
+  // without pressing any of its buttons — used only by the delete question
+  // that follows the Reported viewer. Every other pop-up ignores it, as before.
+  function showAlert(title: string, message?: string, buttons: AlertButton[] = [{ text: 'OK' }], detail?: string, rowButtons?: boolean, justify?: boolean, backCloses?: boolean) {
+    setConfig({ title, message, detail, buttons, rowButtons, justify, backCloses });
+  }
+
+  // For a screen that handles Android's back button itself (the Event screen,
+  // the full-screen photo): true = it closed a pop-up that back may close.
+  function backAlert(): boolean {
+    if (!config?.backCloses) return false;
+    setConfig(null);
+    return true;
   }
 
   const alertOverlay = config ? (() => {
@@ -116,7 +131,7 @@ export function useAlert() {
     );
   })() : null;
 
-  return { showAlert, alertOverlay, isAlertVisible: config !== null };
+  return { showAlert, alertOverlay, isAlertVisible: config !== null, backAlert };
 }
 
 export const alertStyles = StyleSheet.create({

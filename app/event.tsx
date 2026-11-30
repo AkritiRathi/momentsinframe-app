@@ -54,8 +54,12 @@ import { useAppPermission } from '../lib/permissions';
 import { Colors } from '../constants/colors';
 import { Typography } from '../constants/typography';
 import { useAlert, alertStyles } from '../lib/useAlert';
-import { askAndDeletePhotos } from '../lib/deletePrompt';
-import { consumeGalleryRestored } from '../lib/galleryRefresh';
+import { useDeletePhotos } from '../lib/useDeletePhotos';
+import { useReportMarks } from '../lib/useReportMarks';
+import { useReportPhoto } from '../lib/useReportPhoto';
+import { REPORT_TEXT, isReportNotice } from '../lib/reports';
+import ReportedMark from '../components/ReportedMark';
+import { consumeGalleryRestored, photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
 import { reportPerf, perfView, perfZipArrived } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
@@ -164,7 +168,7 @@ type ListItem =
   | { type: 'date_header'; date: string; photos: Photo[]; section: 'main' | 'other'; key: string }
   | { type: 'photo_row'; photos: Photo[]; section: 'main' | 'other'; startIndex: number; key: string }
   | { type: 'empty'; key: string }
-  | { type: 'delete_empty'; key: string }
+  | { type: 'delete_empty'; key: string; onlyReported?: boolean }
   | { type: 'my_uploads_empty'; key: string };
 
 type UploadFileResult = {
@@ -808,6 +812,7 @@ type PhotoThumbProps = {
   thumbUrl: string | null;
   isSelected: boolean;
   isNew: boolean;
+  isReported: boolean;
   selectMode: boolean;
   deleteMode: boolean;
   onPress: (photoId: string, index: number, section: 'main' | 'other') => void;
@@ -815,7 +820,7 @@ type PhotoThumbProps = {
 };
 
 const PhotoThumb = memo(forwardRef<View, PhotoThumbProps>(function PhotoThumb({
-  photoId, photoIndex, section, thumbUrl, isSelected, isNew, selectMode, deleteMode, onPress, onLongPress,
+  photoId, photoIndex, section, thumbUrl, isSelected, isNew, isReported, selectMode, deleteMode, onPress, onLongPress,
 }, ref) {
   return (
     <TouchableOpacity
@@ -835,6 +840,7 @@ const PhotoThumb = memo(forwardRef<View, PhotoThumbProps>(function PhotoThumb({
           <Text style={styles.newBadgeText}>New</Text>
         </View>
       )}
+      {isReported && <ReportedMark />}
       {(selectMode || deleteMode) && (
         <View style={[styles.checkbox, isSelected && styles.checkboxSelected]}>
           {isSelected && <Text style={styles.checkboxTick}>✓</Text>}
@@ -1049,7 +1055,46 @@ export default function EventScreen() {
   const [failedResults, setFailedResults] = useState<UploadFileResult[]>([]);
   const [failedViewerVisible, setFailedViewerVisible] = useState(false);
   const failedAssetsRef = useRef<ImagePicker.ImagePickerAsset[]>([]);
-  const { showAlert, alertOverlay, isAlertVisible } = useAlert();
+  const { showAlert, alertOverlay, isAlertVisible, backAlert } = useAlert();
+
+  // ⭐ REPORT A PHOTO (2026-11-30, the user's yes). The rules and words are in
+  // lib/reports.ts; this screen only shows them. The server checks everything.
+  const { role: reportRole, marks: reportMarks, reload: reloadReportMarks, noteReported } =
+    useReportMarks(slug, userRole || undefined);
+  const { deletePhotos, reviewOverlay, reviewOpen, backReview } = useDeletePhotos({
+    slug,
+    isOrganiser: userRole === 'organiser',
+    showAlert,
+    getUri: id => photoUrls[id]?.displayUrl ?? photoUrls[id]?.url ?? null,
+    requestUrls,
+    reloadMarks: reloadReportMarks,
+  });
+  const { buttonFor: reportButton, reportOverlay, reportOpen, backReport } = useReportPhoto({
+    slug,
+    role: reportRole,
+    marks: reportMarks,
+    showAlert,
+    onReported: noteReported,
+    onRefused: reloadReportMarks,
+    onOpenReported: openReportedPhotos,
+  });
+  // Every page it can be opened from closes first, so nothing covers the new one.
+  function openReportedPhotos(photoId?: string | null) {
+    setLightboxVisible(false);
+    setMySettingsVisible(false);
+    setNotificationsVisible(false);
+    router.push({ pathname: '/reported-photos', params: { slug, ...(photoId ? { photoId } : {}) } });
+  }
+  // Android's back button closes only what is on top (S11).
+  // An error on top of the report pop-up (its note is kept): back must not close
+  // the pop-up hidden under it. Inside the full-screen photo the phone asks only
+  // this rule. Every other pop-up works as before.
+  const backTop = (): boolean => backAlert() || (isAlertVisible && reportOpen) || backReport() || backReview();
+  const backTopRef = useRef(backTop);
+  backTopRef.current = backTop;
+  // Photos removed in Reported Photos: taken out here once (lib/galleryRefresh.ts).
+  const removedReadRef = useRef(photosRemovedSoFar());
+  const listLoadedRef = useRef(false);
 
   const { requestAppPermission, primingOverlay } = useAppPermission();
 
@@ -1128,6 +1173,15 @@ export default function EventScreen() {
   useFocusEffect(
     useCallback(() => {
       let saveTimer: ReturnType<typeof setTimeout> | undefined;
+      // Back from Reported Photos after a Remove: take those photos out (and
+      // untick them) without moving the list.
+      const gone = new Set(photosRemovedSince(slug, removedReadRef.current));
+      removedReadRef.current = photosRemovedSoFar();
+      if (gone.size > 0) {
+        setPhotos(prev => prev.filter(p => !gone.has(p.id)));
+        setOtherPhotos(prev => prev.filter(p => !gone.has(p.id)));
+        setSelected(prev => new Set([...prev].filter(id => !gone.has(id))));
+      }
       // Back from the Recycle bin after a Restore: show the photos again.
       if (hasInitiallyLoadedRef.current && consumeGalleryRestored(slug)) loadPhotos(true);
       if (!hasInitiallyLoadedRef.current) {
@@ -1162,6 +1216,8 @@ export default function EventScreen() {
           if (typeof data.event.view_only === 'boolean') setViewOnly(data.event.view_only);
           if (typeof data.event.allow_guest_delete === 'boolean') setAllowGuestDelete(data.event.allow_guest_delete);
           if (data.event.expires_at) setExpiresAt(data.event.expires_at);
+          // Also after photos were removed in Reported Photos ("No photos uploaded yet.").
+          if (typeof data.event.photo_count === 'number') setEventPhotoCount(data.event.photo_count);
           if (mobileAtCallTime && data.event.isBlocked === true) leaveBecauseRemoved();
           if (data.event.role && mobileAtCallTime) {
             setUserRole(data.event.role);
@@ -1181,6 +1237,7 @@ export default function EventScreen() {
   // (the user: "always close the app as now").
   useFocusEffect(useCallback(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (backTopRef.current()) return true;
       if (isAlertVisible) return true;
       if (bgUploading) {
         showAlert(
@@ -1221,6 +1278,9 @@ export default function EventScreen() {
 
   async function loadPhotos(skipSave = false) {
     setLoading(true);
+    // (The first time, opening the screen already reads the marks.)
+    if (listLoadedRef.current) void reloadReportMarks();
+    listLoadedRef.current = true;
     setUploadSummary(null);
     setNewlyUploadedIds(new Set());
     setNewPhotoIds(new Set());
@@ -2190,14 +2250,15 @@ export default function EventScreen() {
 
   // ⭐ Both delete buttons on this screen use the ONE shared delete question
   // (lib/deletePrompt.ts, 2026-10-30): Move to Recycle bin / Delete
-  // permanently / Cancel. What happens AFTER the delete stays here.
+  // permanently / Cancel — through lib/useDeletePhotos.tsx, which shows the
+  // Organiser the Reported viewer first (2026-11-30). What happens AFTER the
+  // delete stays here.
   async function handleDeletePhoto(id: string) {
-    askAndDeletePhotos({
-      slug,
+    deletePhotos({
       photoIds: [id],
-      showAlert,
       setBusy: setDeletingPhoto,
-      onDeleted: () => {
+      onDeleted: (_mode, skipped) => {
+          if (skipped.includes(id)) return; // not deleted: it stays on screen
           const currentIdx = lightboxIndex;
           if (lightboxSection === 'main') {
             setPhotos(prev => {
@@ -2219,10 +2280,8 @@ export default function EventScreen() {
   }
 
   async function handleBulkDelete() {
-    askAndDeletePhotos({
-      slug,
+    deletePhotos({
       photoIds: Array.from(selected),
-      showAlert,
       setBusy: setDeletingBulk,
       onDeleted: async () => {
         exitSelectMode(true);
@@ -2614,13 +2673,18 @@ export default function EventScreen() {
   const deleteClosedHint = !canDelete
     ? (ppNotOrganiser ? 'Only the Organiser can delete photos in this event.' : isEventExpired ? 'Deletes are closed for this event' : 'The Organiser has turned off deleting for guests.')
     : null;
-  const deletablePhotos = myUploadsFilter && userMobile
+  // ⭐ Report a photo: in delete mode, photos this person may not delete because
+  // of a report are left out — ONE step around the rules below, used for the
+  // list, the headings' counts, the date circles and Select all. Download mode
+  // still shows everything.
+  const withoutReported = (list: Photo[]) => (deleteMode ? list.filter(p => !reportMarks[p.id]?.no_delete) : list);
+  const deletablePhotos = withoutReported(myUploadsFilter && userMobile
     ? [...photos, ...otherPhotos].filter(p => p.uploaded_by_mobile === userMobile)
     : deleteMode && !isAdmin && userMobile
     ? [...photos, ...otherPhotos].filter(p => p.uploaded_by_mobile === userMobile)
     : deleteMode && isCoadmin
     ? [...photos, ...otherPhotos].filter(p => p.uploaded_by_mobile !== ownerPhone && !coadminPhones.has(p.uploaded_by_mobile))
-    : [...photos, ...otherPhotos];
+    : [...photos, ...otherPhotos]);
   const allSelected = deletablePhotos.length > 0 && deletablePhotos.every(p => selected.has(p.id));
 
   const userPhotoIds = useMemo(() => {
@@ -2653,20 +2717,25 @@ export default function EventScreen() {
 
     // In delete mode, only show photos uploaded by the current user (admin sees all except co-admin can't delete organiser's photos)
     // My Uploads filter overrides role — when active, everyone only sees their own photos
-    const deleteFilteredPhotos = deleteMode && myUploadsFilter && userMobile
+    const allowedPhotos = deleteMode && myUploadsFilter && userMobile
       ? photos.filter(p => p.uploaded_by_mobile === userMobile)
       : deleteMode && !isAdmin && userMobile
       ? photos.filter(p => p.uploaded_by_mobile === userMobile)
       : deleteMode && isCoadmin
       ? photos.filter(p => p.uploaded_by_mobile !== ownerPhone && !coadminPhones.has(p.uploaded_by_mobile))
       : photos;
-    const deleteFilteredOther = deleteMode && myUploadsFilter && userMobile
+    const allowedOther = deleteMode && myUploadsFilter && userMobile
       ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile)
       : deleteMode && !isAdmin && userMobile
       ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile)
       : deleteMode && isCoadmin
       ? otherPhotos.filter(p => p.uploaded_by_mobile !== ownerPhone && !coadminPhones.has(p.uploaded_by_mobile))
       : otherPhotos;
+    const deleteFilteredPhotos = withoutReported(allowedPhotos);
+    const deleteFilteredOther = withoutReported(allowedOther);
+    // Nothing left to delete, and only because of reports (S5).
+    const onlyReportedLeft = deleteMode && deleteFilteredPhotos.length === 0 && deleteFilteredOther.length === 0
+      && allowedPhotos.length + allowedOther.length > 0;
 
     const baseMain = deleteMode
       ? (myUploadsFilter && userMobile ? deleteFilteredPhotos.filter(p => p.uploaded_by_mobile === userMobile) : deleteFilteredPhotos)
@@ -2744,17 +2813,29 @@ export default function EventScreen() {
       items.push({ type: 'empty', key: 'empty' });
     }
 
-    if (deleteMode && ((!isAdmin) || isCoadmin) && deleteFilteredPhotos.length === 0 && otherList.length === 0 && totalPhotos > 0 && !loading) {
+    if (onlyReportedLeft) {
+      items.push({ type: 'delete_empty', key: 'delete_empty', onlyReported: true });
+    } else if (deleteMode && ((!isAdmin) || isCoadmin) && deleteFilteredPhotos.length === 0 && otherList.length === 0 && totalPhotos > 0 && !loading) {
       items.push({ type: 'delete_empty', key: 'delete_empty' });
     }
 
-    if (myUploadsFilter && userMobile && baseMain.length === 0 && baseOther.length === 0 && totalPhotos > 0 && !loading) {
+    if (!onlyReportedLeft && myUploadsFilter && userMobile && baseMain.length === 0 && baseOther.length === 0 && totalPhotos > 0 && !loading) {
       items.push({ type: 'section_header', section: 'main', key: 'header_main' });
       items.push({ type: 'my_uploads_empty', key: 'my_uploads_empty' });
     }
 
     return { listData: items, stickyIndices: sticky, orderedMain, orderedOther: otherList };
-  }, [photos, otherPhotos, selectMode, deleteMode, daysLeft, totalPhotos, loading, userMobile, isAdmin, sortOrder, groupByDate, myUploadsFilter, photographersPhotos]);
+  }, [photos, otherPhotos, selectMode, deleteMode, daysLeft, totalPhotos, loading, userMobile, isAdmin, sortOrder, groupByDate, myUploadsFilter, photographersPhotos, reportMarks]);
+
+  // A photo that becomes reported while it is ticked in delete mode is hidden
+  // from the list, so it must not stay ticked: the whole delete would be refused.
+  useEffect(() => {
+    if (!deleteMode) return;
+    setSelected(prev => {
+      const next = [...prev].filter(id => !reportMarks[id]?.no_delete);
+      return next.length === prev.size ? prev : new Set(next);
+    });
+  }, [deleteMode, reportMarks]);
 
   const lightboxPhotos = lightboxSection === 'main' ? (orderedMain ?? photos) : (orderedOther ?? otherPhotos);
 
@@ -2831,8 +2912,8 @@ export default function EventScreen() {
   // photoUrls is here so a row already on screen re-draws when its addresses
   // arrive — they now load while the guest scrolls (plan C).
   const flatListExtraData = useMemo(
-    () => ({ selected, deleteMode, selectMode, photoUrls }),
-    [selected, deleteMode, selectMode, photoUrls]
+    () => ({ selected, deleteMode, selectMode, photoUrls, reportMarks }),
+    [selected, deleteMode, selectMode, photoUrls, reportMarks]
   );
 
   useEffect(() => {
@@ -2893,6 +2974,7 @@ export default function EventScreen() {
         thumbUrl={urls?.thumbUrl ?? null}
         isSelected={selected.has(photo.id)}
         isNew={newlyUploadedIds.has(photo.id) || newPhotoIds.has(photo.id)}
+        isReported={!!reportMarks[photo.id]?.mark}
         selectMode={selectMode}
         deleteMode={deleteMode}
         onPress={handleThumbPress}
@@ -3109,9 +3191,9 @@ export default function EventScreen() {
           <View style={{ opacity: stickySection === item.section ? 0 : 1 }}>
             <SectionHeader
               section={item.section}
-              items={item.section === 'main'
+              items={withoutReported(item.section === 'main'
                 ? (deleteMode && myUploadsFilter && userMobile ? photos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && !isAdmin && userMobile ? photos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && isCoadmin ? photos.filter(p => p.uploaded_by_mobile !== ownerPhone && !coadminPhones.has(p.uploaded_by_mobile)) : myUploadsFilter && userMobile ? photos.filter(p => p.uploaded_by_mobile === userMobile) : photos)
-                : (deleteMode && myUploadsFilter && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && !isAdmin && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && isCoadmin ? otherPhotos.filter(p => p.uploaded_by_mobile !== ownerPhone && !coadminPhones.has(p.uploaded_by_mobile)) : myUploadsFilter && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : otherPhotos)}
+                : (deleteMode && myUploadsFilter && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && !isAdmin && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && isCoadmin ? otherPhotos.filter(p => p.uploaded_by_mobile !== ownerPhone && !coadminPhones.has(p.uploaded_by_mobile)) : myUploadsFilter && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : otherPhotos))}
               selectMode={selectMode}
               deleteMode={deleteMode}
               uploading={bgUploading}
@@ -3219,11 +3301,15 @@ export default function EventScreen() {
         return (
           <View style={styles.empty}>
             <Text style={styles.emptyText}>No photos to delete.</Text>
-            <Text style={styles.emptySub}>
-              {isCoadmin
-                ? "All photos here were uploaded by the Organiser, which Admins cannot delete."
-                : "You can only delete photos you uploaded. You haven't uploaded any photos to this event yet."}
-            </Text>
+            {/* Because of reports: nothing more (S5) — any reason would be untrue
+                or hint at a report. */}
+            {!item.onlyReported && (
+              <Text style={styles.emptySub}>
+                {isCoadmin
+                  ? "All photos here were uploaded by the Organiser or other Admins, which you cannot delete."
+                  : "You can only delete photos you uploaded. You haven't uploaded any photos to this event yet."}
+              </Text>
+            )}
           </View>
         );
 
@@ -3568,7 +3654,7 @@ export default function EventScreen() {
         onLoadingChange={l => { imageLoadingRef.current = l; setImageLoading(l); perfView.fullLoading(l); /* ⏱ PERF */ }}
         busy={deletingPhoto ? 'delete' : downloadingPhoto ? 'download' : sharingPhoto ? 'share' : null}
         actions={{
-          canDelete: !!(canDelete && (
+          canDelete: !!(canDelete && !reportMarks[currentPhoto?.id ?? '']?.no_delete && (
                   (isAdmin && !(userRole === 'coadmin' && (currentPhoto?.uploaded_by_mobile === ownerPhone || coadminPhones.has(currentPhoto?.uploaded_by_mobile ?? '')))) ||
                   (!isAdmin && currentPhoto != null && userPhotoIds.has(currentPhoto.id))
                 )),
@@ -3577,7 +3663,13 @@ export default function EventScreen() {
           onShare: () => { if (currentPhoto) handleSharePhoto(currentPhoto.id); },
         }}
         caption={{ uploadedBy: currentPhoto?.uploaded_by_name, takenAt: currentPhoto?.taken_at }}
-        overlays={<>{lightboxVisible && primingOverlay}{alertOverlay}</>}
+        report={reportButton(currentPhoto && {
+          id: currentPhoto.id,
+          mine: userMobile ? currentPhoto.uploaded_by_mobile === userMobile : undefined,
+        })}
+        covered={reportOpen || reviewOpen}
+        onBack={() => { if (!backTopRef.current()) setLightboxVisible(false); }}
+        overlays={<>{lightboxVisible && primingOverlay}{lightboxVisible && reportOverlay}{lightboxVisible && reviewOverlay}{alertOverlay}</>}
       />
 
       <View
@@ -3638,9 +3730,9 @@ export default function EventScreen() {
           }]}>
             <SectionHeader
               section={stickySection}
-              items={stickySection === 'main'
+              items={withoutReported(stickySection === 'main'
                 ? (deleteMode && myUploadsFilter && userMobile ? photos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && !isAdmin && userMobile ? photos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && isCoadmin ? photos.filter(p => p.uploaded_by_mobile !== ownerPhone && !coadminPhones.has(p.uploaded_by_mobile)) : myUploadsFilter && userMobile ? photos.filter(p => p.uploaded_by_mobile === userMobile) : photos)
-                : (deleteMode && myUploadsFilter && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && !isAdmin && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && isCoadmin ? otherPhotos.filter(p => p.uploaded_by_mobile !== ownerPhone && !coadminPhones.has(p.uploaded_by_mobile)) : myUploadsFilter && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : otherPhotos)}
+                : (deleteMode && myUploadsFilter && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && !isAdmin && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : deleteMode && isCoadmin ? otherPhotos.filter(p => p.uploaded_by_mobile !== ownerPhone && !coadminPhones.has(p.uploaded_by_mobile)) : myUploadsFilter && userMobile ? otherPhotos.filter(p => p.uploaded_by_mobile === userMobile) : otherPhotos))}
               selectMode={selectMode}
               deleteMode={deleteMode}
               uploading={bgUploading}
@@ -3707,6 +3799,7 @@ export default function EventScreen() {
         </View>
       )}
 
+      {!lightboxVisible && reviewOverlay}
       {alertOverlay}
 
       {/* ⭐ MY SETTINGS page (2026-11-10, the user's layout and order): Photo
@@ -3740,6 +3833,9 @@ export default function EventScreen() {
           {photographersPhotos && (
             <Text style={[rowStyles.status, { marginHorizontal: SETTINGS_PAGE_MARGIN, marginTop: -4, marginBottom: 8 }]}>Shown in file-name order</Text>
           )}
+
+          {/* ⭐ Reported Photos (2026-11-30): always here, for everyone. */}
+          <NavRow label="Reported Photos" onPress={() => openReportedPhotos()} />
 
           {findMyPhotosEnabled && (
             <NavRow label="Find My Photos" onPress={async () => {
@@ -3983,8 +4079,19 @@ export default function EventScreen() {
                             <Text style={styles.skippedClose}>×</Text>
                           </TouchableOpacity>
                         </View>
-                        <Text style={{ color: '#888780', fontSize: 12, marginBottom: n.photo_id ? 10 : 0 }}>{new Date(n.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })} · {new Date(n.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</Text>
-                        {((n.photo_ids && n.photo_ids.length > 0) || n.photo_id) && (
+                        <Text style={{ color: '#888780', fontSize: 12, marginBottom: n.photo_id || isReportNotice(n.type) ? 10 : 0 }}>{new Date(n.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })} · {new Date(n.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</Text>
+                        {/* ⭐ Report notifications (2026-11-30): their own link, never
+                            "View photos" (its viewer says "Higher quality version
+                            saved"). Greyed when the ⚙️ menu is off too (S3). */}
+                        {isReportNotice(n.type) ? (
+                          <TouchableOpacity
+                            style={(myUploadsFilter || selectMode || deleteMode || bgUploading) && { opacity: 0.35 }}
+                            disabled={myUploadsFilter || selectMode || deleteMode || bgUploading}
+                            onPress={() => openReportedPhotos(n.photo_id)}
+                          >
+                            <Text style={styles.notifViewDupsText}>{REPORT_TEXT.bellLink}</Text>
+                          </TouchableOpacity>
+                        ) : ((n.photo_ids && n.photo_ids.length > 0) || n.photo_id) && (
                           <TouchableOpacity onPress={async () => {
                             const ids = (n.photo_ids && n.photo_ids.length > 0) ? n.photo_ids : [n.photo_id!];
                             const batches = [];

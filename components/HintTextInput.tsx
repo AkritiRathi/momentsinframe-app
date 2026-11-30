@@ -16,10 +16,13 @@ export type HintTextInputProps = Omit<TextInputProps, 'placeholder' | 'placehold
   hint: string;
   hintColor?: string;
   containerStyle?: StyleProp<ViewStyle>;
+  // More than one line (2026-11-30, the note boxes): the hint starts at the top,
+  // where the typing starts. Every other box keeps 1 line, centred.
+  hintLines?: number;
 };
 
 const HintTextInput = forwardRef<TextInput, HintTextInputProps>(function HintTextInput(
-  { hint, hintColor = '#555', containerStyle, style, value, defaultValue, onChangeText, accessibilityLabel, ...rest },
+  { hint, hintColor = '#555', hintLines = 1, containerStyle, style, value, defaultValue, onChangeText, accessibilityLabel, ...rest },
   ref,
 ) {
   // Works for controlled boxes (value given) and uncontrolled ones alike.
@@ -34,6 +37,7 @@ const HintTextInput = forwardRef<TextInput, HintTextInputProps>(function HintTex
   const border = typeof flat.borderWidth === 'number' ? flat.borderWidth : 0;
   const left = pad(flat.paddingLeft, flat.paddingHorizontal) + border;
   const right = pad(flat.paddingRight, flat.paddingHorizontal) + border;
+  const top = pad(flat.paddingTop, flat.paddingVertical) + border;
 
   return (
     <View style={containerStyle}>
@@ -48,9 +52,9 @@ const HintTextInput = forwardRef<TextInput, HintTextInputProps>(function HintTex
         accessibilityLabel={accessibilityLabel ?? hint}
       />
       {text === '' && (
-        <View pointerEvents="none" style={[styles.hintLayer, { left, right }]}>
+        <View pointerEvents="none" style={[styles.hintLayer, { left, right }, hintLines > 1 && { justifyContent: 'flex-start', paddingTop: top }]}>
           <Text
-            numberOfLines={1}
+            numberOfLines={hintLines}
             style={[
               styles.hint,
               { color: hintColor, fontSize: flat.fontSize, fontFamily: flat.fontFamily, fontWeight: flat.fontWeight },

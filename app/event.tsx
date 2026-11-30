@@ -2260,21 +2260,15 @@ export default function EventScreen() {
       onDeleted: (_mode, skipped) => {
           if (skipped.includes(id)) return; // not deleted: it stays on screen
           const currentIdx = lightboxIndex;
-          if (lightboxSection === 'main') {
-            setPhotos(prev => {
-              const next = prev.filter(p => p.id !== id);
-              if (next.length === 0 || currentIdx >= next.length) setLightboxVisible(false);
-              else setLightboxIndex(currentIdx);
-              return next;
-            });
-          } else {
-            setOtherPhotos(prev => {
-              const next = prev.filter(p => p.id !== id);
-              if (next.length === 0 || currentIdx >= next.length) setLightboxVisible(false);
-              else setLightboxIndex(currentIdx);
-              return next;
-            });
-          }
+          // Count the photos the full-screen view goes through, not the whole
+          // section: with My Uploads on there are fewer, and after the last of
+          // them it stayed open with buttons that did nothing (2026-11-30).
+          const left = lightboxPhotosRef.current.filter(p => p.id !== id).length;
+          if (currentIdx >= left) setLightboxVisible(false);
+          else setLightboxIndex(currentIdx);
+          const without = (prev: Photo[]) => prev.filter(p => p.id !== id);
+          if (lightboxSection === 'main') setPhotos(without);
+          else setOtherPhotos(without);
       },
     });
   }

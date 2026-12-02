@@ -3,8 +3,8 @@ import {
   KeyboardAvoidingView, Platform, ScrollView, StatusBar, ActivityIndicator,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { useState, useEffect } from 'react';
-import { saveUserProfile, getUserProfile } from '../../lib/storage';
+import { useState, useEffect, useRef } from 'react';
+import { saveUserProfile, getUserProfile, getSessionToken } from '../../lib/storage';
 import { registerUser, lookupUsers, sendOtp, verifyOtp } from '../../lib/api';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
@@ -31,6 +31,9 @@ export default function NameEntryScreen() {
   const [isExisting, setIsExisting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // The number whose code was already accepted: a code works only once, so a
+  // second try after a failed save must not ask the server to check it again.
+  const verifiedFor = useRef<string | null>(null);
   // ⭐ CONSENT (2026-11-02, the user's yes): no login until the box under the
   // code is ticked. Starts unticked every time this screen opens.
   const [agreed, setAgreed] = useState(false);
@@ -104,7 +107,11 @@ export default function NameEntryScreen() {
 
     setSubmitting(true);
     try {
-      await verifyOtp(`91${mobile.trim()}`, otp.trim());
+      if (verifiedFor.current !== mobile.trim() || !(await getSessionToken())) {
+        verifiedFor.current = null;
+        await verifyOtp(`91${mobile.trim()}`, otp.trim());
+        verifiedFor.current = mobile.trim();
+      }
     } catch (err: any) {
       const msg: string = err?.message ?? '';
       if (msg.toLowerCase().includes('expired')) {
@@ -120,8 +127,10 @@ export default function NameEntryScreen() {
       const first = toTitleCase(firstName);
       const last = toTitleCase(lastName);
       const name = `${first} ${last}`;
+      // ⛔ The account first (2026-12-01): it used to go on even when it was not
+      // saved, and then Home signed a new person out. Submit tries again.
+      if (!(await registerUser(mobile.trim(), name))) throw new Error('the account was not saved');
       await saveUserProfile({ firstName: first, lastName: last, mobile: mobile.trim() });
-      await registerUser(mobile.trim(), name).catch(() => {});
       router.replace('/(auth)/home');
     } catch {
       showAlert('Error', 'Something went wrong. Please try again.');

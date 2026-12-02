@@ -933,7 +933,7 @@ export default function EventDetailScreen() {
           extra={findMyPhotos && fmpStatus && fmpStatus.total > 0 ? (
             <>
               {fmpStatus.waiting > 0 && (
-                <Text style={rowStyles.extraLine}>{`Preparing: ${formatCount(fmpStatus.ready)} of ${formatCount(fmpStatus.total)} photos ready`}</Text>
+                <Text style={rowStyles.extraLine}>{`Preparing: ${formatCount(fmpStatus.ready)} of ${formatCount(fmpStatus.total)} ${fmpStatus.total === 1 ? 'photo' : 'photos'} ready`}</Text>
               )}
               {fmpStatus.waiting === 0 && fmpStatus.failed === 0 && (
                 <Text style={rowStyles.extraLine}>All photos ready</Text>
@@ -963,7 +963,7 @@ export default function EventDetailScreen() {
         <Text style={styles.eventName}>{params.name}</Text>
         <Text style={[styles.eventSub, { marginBottom: 4 }]}>Created: {formatDate(params.created_at)} · Expires: {formatDate(params.expires_at)}</Text>
         <Text style={styles.eventSub}>
-          {params.photo_count} photos · {formatStorage(parseInt(params.total_size_bytes ?? '0', 10))} · Event Code: <Text style={styles.codeHighlight}>{params.join_code}</Text>
+          {params.photo_count} {Number(params.photo_count) === 1 ? 'photo' : 'photos'} · {formatStorage(parseInt(params.total_size_bytes ?? '0', 10))} · Event Code: <Text style={styles.codeHighlight}>{params.join_code}</Text>
         </Text>
 
         <Text style={styles.sectionLabel}>SHARE</Text>

@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { API_BASE_URL } from '../constants/config';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getSessionToken, saveSessionToken, clearUserProfile } from './storage';
+import { forgetOrganiserPassword } from './auth';
 import type { EventRole, ReportMarks, ReportStatus } from './reports';
 
 // Every request carries the login token issued at OTP verification, so the
@@ -42,6 +43,21 @@ async function handleUnauthorised(res: Response): Promise<void> {
   try { router.replace('/(auth)/name-entry'); } catch { /* no navigator yet */ }
 }
 
+/**
+ * Reads the answer. ⭐ 2026-12-01: when the server says the saved Organiser
+ * password is wrong, only that password is forgotten; the login stays.
+ * ⛔ `sentPassword` = the password this request carried, if any. The password
+ * box (organiserLogin, change password) never sends it here and never gets
+ * `wrongPassword`, so a typing mistake forgets nothing.
+ */
+async function readAnswer(res: Response, sentPassword?: unknown): Promise<any> {
+  const data = await res.json();
+  if (res.status === 403 && data?.wrongPassword === true && typeof sentPassword === 'string') {
+    try { await forgetOrganiserPassword(sentPassword); } catch { /* it ends by itself after 24 hours */ }
+  }
+  return data;
+}
+
 function makeTimeout(ms: number) {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), ms);
@@ -71,7 +87,7 @@ async function post(path: string, body: object, ms = 15000, external?: AbortSign
       signal,
     });
     await handleUnauthorised(res);
-    return res.json();
+    return await readAnswer(res, (body as { organiserPassword?: unknown }).organiserPassword);
   } finally {
     clear();
     // Drop the relay, or every cancelled download leaves a listener on a
@@ -85,7 +101,7 @@ async function get(path: string, headers: Record<string, string> = {}) {
   try {
     const res = await fetch(`${API_BASE_URL}${path}`, { headers: await authHeaders(headers), signal });
     await handleUnauthorised(res);
-    return res.json();
+    return await readAnswer(res, headers['x-organiser-password']);
   } finally {
     clear();
   }
@@ -113,7 +129,7 @@ async function del(path: string, body: object) {
     body: JSON.stringify(body),
   });
   await handleUnauthorised(res);
-  return res.json();
+  return readAnswer(res, (body as { organiserPassword?: unknown }).organiserPassword);
 }
 
 // Organiser API
@@ -409,8 +425,11 @@ export async function lookupUsers(phones: string[]): Promise<{ registered: strin
   return post('/api/native/users/lookup', { phones });
 }
 
-export async function registerUser(phone: string, name: string): Promise<void> {
-  await post('/api/native/users/register', { phone, name });
+// ⛔ true = SAVED. Never go on without it (2026-12-01): a new person, or one who
+// is back after Delete Account, has no account then, and Home signs them out.
+export async function registerUser(phone: string, name: string): Promise<boolean> {
+  const result = await post('/api/native/users/register', { phone, name });
+  return result?.success === true;
 }
 
 // allDevices: "Log out from all devices" (2026-10-30) — the server ends every
@@ -489,11 +508,18 @@ export async function verifyOtp(phone: string, code: string): Promise<void> {
     phone, code, platform: 'Mobile', deviceLabel: describeThisDevice(),
   });
   if (data?.error) throw new Error(data.error);
-  // Keep the login token issued with the OTP.
-  if (data?.token && data?.expiresAt) {
-    await saveSessionToken(data.token, data.expiresAt).catch(() => {});
-    handlingExpiry = false; // a fresh login: the next refusal may bounce again
+  // Keep the login token issued with the OTP. ⛔ Never go on without it
+  // (2026-12-01, the user's yes): an older login still on this phone would be
+  // used instead, and the new name could be saved on THAT person's account.
+  // The code is used up, so the message MUST contain "expired": both screens
+  // then say to tap Resend.
+  try {
+    if (!data?.token || !data?.expiresAt) throw new Error('no login in the answer');
+    await saveSessionToken(data.token, data.expiresAt);
+  } catch {
+    throw new Error('The login could not be saved. This code has expired, tap Resend.');
   }
+  handlingExpiry = false; // a fresh login: the next refusal may bounce again
 }
 
 // Allowed guests API
@@ -532,10 +558,10 @@ export async function setGuestBlocked(slug: string, mobile: string, isBlocked: b
     }),
     body: JSON.stringify({ is_blocked: isBlocked }),
   });
-  return res.json();
+  return readAnswer(res, organiserPassword);
 }
 
-export async function listJoinedGuestsForUser(slug: string, userPhone: string): Promise<{ guests?: { name: string; mobile: string; is_blocked: boolean; is_removed?: boolean; photo_count: number; role: 'organiser' | 'coadmin' | 'user' }[]; owner_phone?: string; is_closed?: boolean; total_photo_count?: number; error?: string }> {
+export async function listJoinedGuestsForUser(slug: string, userPhone: string): Promise<{ guests?: { name: string; mobile: string; is_blocked: boolean; is_removed?: boolean; photo_count: number; role: 'organiser' | 'coadmin' | 'user' }[]; owner_phone?: string; is_closed?: boolean; total_photo_count?: number; deleted_accounts?: number | null; unknown_photo_count?: number | null; error?: string }> {
   return get(`/api/native/events/${slug}/joined-guests`, { 'x-user-phone': userPhone });
 }
 
@@ -558,7 +584,7 @@ export async function updateEventSettings(slug: string, organiserPhone: string, 
     headers: await authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ organiserPhone, organiserPassword, ...settings }),
   });
-  return res.json();
+  return readAnswer(res, organiserPassword);
 }
 
 // ⭐ ONE CHUNK of the face search (2026-11-01): pass `after` = the previous

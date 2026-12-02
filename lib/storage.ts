@@ -226,12 +226,16 @@ export async function removeJoinedEvent(slug: string): Promise<void> {
 // ── Upload Notifications ──────────────────────────────────────────────────────
 
 export type UploadNotificationEntry = {
-  status: 'success' | 'duplicate' | 'upgraded' | 'failed' | 'cancelled';
+  // removed (2026-12-01): refused, because the Organiser removed that photo.
+  status: 'success' | 'duplicate' | 'upgraded' | 'failed' | 'cancelled' | 'removed';
   section: 'main' | 'other' | null;
   existingPhotoId?: string;
   newPhotoId?: string;
   uri: string;
   filename: string;
+  // The photo's ID on the phone (2026-12-01): a Retry reads the photo again by it.
+  // None in older entries, or when Android's photo picker gave none.
+  assetId?: string;
 };
 
 export type UploadNotification = {
@@ -242,9 +246,13 @@ export type UploadNotification = {
   duplicatesSkipped: number;
   upgradesFound: number;
   failedCount: number;
-  preSkipped?: number; // by_date only: photos skipped because already uploaded
+  // Photos skipped because already uploaded: by_date, or a Retry after choosing
+  // photos that found all of them in the event (2026-12-01).
+  preSkipped?: number;
   duplicateData: UploadNotificationEntry[];
   failedData: UploadNotificationEntry[];
+  // Refused because the Organiser removed them (2026-12-01); none in older entries.
+  removedData?: UploadNotificationEntry[];
   uploadDate?: string; // ISO string, by_date uploads only
   read: boolean;
 };
@@ -320,10 +328,16 @@ export async function saveLastVisitedAt(slug: string, isoTimestamp: string): Pro
   } catch {}
 }
 
+// finished = the photos (by their address on the phone, never the name) that this
+// Retry got an answer for, not the cancelled ones. Their newest answer counts:
+// a refused photo must be counted once, and one that now uploads leaves the
+// refused list. retry.failedData = everything still failed, with the photos a
+// cancelled Retry did not reach (2026-12-01).
 export async function mergeUploadNotification(
   slug: string,
   id: string,
   retry: Omit<UploadNotification, 'id' | 'read' | 'timestamp' | 'source' | 'uploadDate'>,
+  finished: string[],
 ): Promise<void> {
   try {
     const existing = await getUploadNotifications(slug);
@@ -335,8 +349,13 @@ export async function mergeUploadNotification(
         duplicatesSkipped: n.duplicatesSkipped + retry.duplicatesSkipped,
         upgradesFound: n.upgradesFound + retry.upgradesFound,
         failedCount: retry.failedCount,
+        preSkipped: retry.preSkipped ? (n.preSkipped ?? 0) + retry.preSkipped : n.preSkipped,
         duplicateData: [...n.duplicateData, ...retry.duplicateData],
         failedData: retry.failedData,
+        removedData: [
+          ...(n.removedData ?? []).filter(r => !finished.includes(r.uri)),
+          ...(retry.removedData ?? []),
+        ],
       };
     });
     await AsyncStorage.setItem(notifKey(slug), JSON.stringify(updated));

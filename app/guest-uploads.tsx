@@ -131,6 +131,9 @@ export default function GuestUploadsScreen() {
     guestRole: string;
     guestContactName: string;
     eventName: string;
+    // ⭐ '1' = the Unknown User row of Manage Guests (2026-12-02): the photos
+    // with no uploader (people who deleted their account).
+    unknownUser?: string;
   }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -148,6 +151,7 @@ export default function GuestUploadsScreen() {
     role: params.guestRole as 'organiser' | 'coadmin' | 'user',
     contactName: params.guestContactName || null,
   };
+  const unknownUser = params.unknownUser === '1';
 
   const [photos, setPhotos] = useState<GuestPhotoItem[]>([]);
   // ⛔ Image addresses load AS NEEDED (2026-10-29, plan C) — see lib/usePhotoUrls.ts.
@@ -320,7 +324,13 @@ export default function GuestUploadsScreen() {
       // A Photographer's photos event keeps the server's order (the
       // photographer's file-name order); every other event: by date, as before.
       const forGuest = (rows: Row[]) => {
-        const own = rows.filter(p => p.uploaded_by_mobile === guest.mobile);
+        // Unknown User: the photos with no uploader any more (2026-12-02). The
+        // NAME is checked too: a viewer who is a plain guest gets everyone
+        // else's photos without a number, and Delete Account sets exactly
+        // this name (onealbum-trial users/delete/route.ts).
+        const own = rows.filter(p => (unknownUser
+          ? p.uploaded_by_mobile == null && p.uploaded_by_name === 'Unknown User'
+          : p.uploaded_by_mobile === guest.mobile));
         return pp ? own : own.sort(byDate);
       };
 
@@ -1212,7 +1222,9 @@ export default function GuestUploadsScreen() {
             <View style={styles.eventHeaderBody}>
               <Text style={styles.guestName} numberOfLines={1}>{guest.name || guest.mobile}</Text>
               <Text style={styles.guestContactLine}>{guest.contactName ?? 'Number not in contacts'}</Text>
-              <Text style={styles.guestMetaLine}>{guest.mobile}{photos.length > 0 ? ` · ${photos.length} photo${photos.length !== 1 ? 's' : ''}` : ''}</Text>
+              <Text style={styles.guestMetaLine}>{unknownUser
+                ? (photos.length > 0 ? `${photos.length} photo${photos.length !== 1 ? 's' : ''}` : '')
+                : `${guest.mobile}${photos.length > 0 ? ` · ${photos.length} photo${photos.length !== 1 ? 's' : ''}` : ''}`}</Text>
               {mainCount > 0 && otherCount > 0 && (
                 <Text style={styles.guestMetaSub}>
                   {mainCount} in Photo Gallery · {otherCount} in Other Photos Gallery

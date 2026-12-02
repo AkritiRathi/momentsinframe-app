@@ -34,7 +34,7 @@ export function PersonLines({ name, contactName, phone, photoCount, blocked, rem
       {photoCount != null ? (
         <View style={styles.line}>
           {nameText}
-          <Text style={[styles.sub, { marginLeft: 6 }, subStyle, blocked && styles.blocked]}>· {photoCount} photos</Text>
+          <Text style={[styles.sub, { marginLeft: 6 }, subStyle, blocked && styles.blocked]}>· {photoCount} {photoCount === 1 ? 'photo' : 'photos'}</Text>
         </View>
       ) : nameText}
       <Text style={[styles.sub, subStyle, blocked && styles.blocked]}>{contactName || 'Number not in contacts'}</Text>

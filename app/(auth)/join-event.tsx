@@ -262,8 +262,15 @@ export default function JoinEventScreen() {
         } catch {}
       }
 
-      // Ensure guest is registered in event_users (handles cases where initial join was skipped)
-      if (profile && !isAdmin) {
+      // Ensure the person is on the event's guest list (event_users) — EVERYONE,
+      // the Organiser and Admins too, exactly as typing the event code does
+      // (2026-12-02, the user: "no matter if a user is typing an event code to
+      // enter an event or using "Your events" to enter an event - its the
+      // same" → "Yes to all"). Before, Organisers and Admins were skipped here
+      // (since v1.7.0), so an Admin who only ever opened the event from
+      // "Your events" was missing from Manage Guests and, after Delete
+      // Account, from the Unknown User count.
+      if (profile) {
         try {
           const deviceId = await getDeviceId();
           const userResult = await joinEventUser(entry.slug, `${profile.firstName} ${profile.lastName}`, profile.mobile, deviceId);

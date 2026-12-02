@@ -58,7 +58,8 @@ export default function HomeScreen() {
           checkWhitelist(p.mobile).catch(() => ({ whitelisted: false })),
         ]);
 
-        if (!status.active) {
+        // ⛔ Only a clear "not active" signs out; an answer without it does not.
+        if (status.active === false) {
           await clearUserProfile();
           router.replace('/(auth)/login');
           return;

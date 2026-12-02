@@ -61,6 +61,10 @@ export default function ManageGuestsScreen() {
 
   const [guests, setGuests] = useState<Guest[]>([]);
   const [totalPhotos, setTotalPhotos] = useState<number | null>(null);
+  // ⭐ UNKNOWN USER (2026-12-02, the user's decisions): people who deleted their
+  // account (counted from that day on) and the photos with no uploader. null =
+  // not known (or an older server): no row.
+  const [unknown, setUnknown] = useState<{ people: number; photos: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [togglingGuest, setTogglingGuest] = useState<string | null>(null);
@@ -105,6 +109,8 @@ export default function ManageGuestsScreen() {
         setGuests(allGuests);
         setEventClosed(result.is_closed === true);
         setTotalPhotos(result.total_photo_count ?? null);
+        setUnknown(typeof result.deleted_accounts === 'number' && typeof result.unknown_photo_count === 'number'
+          ? { people: result.deleted_accounts, photos: result.unknown_photo_count } : null);
         try {
           const { status } = await Contacts.getPermissionsAsync();
           if (status === 'granted') {
@@ -149,6 +155,22 @@ export default function ManageGuestsScreen() {
   const shown = guests.filter(g =>
     matchesPersonSearch(search, g.mobile, contactMap[g.mobile], g.name));
 
+  // ⭐ UNKNOWN USER row (2026-12-02, the user: line 1 "Unknown User · <people> ·
+  // <n> photos", line 2 "Deleted Accounts", the number line empty, no Block).
+  // Only once at least 1 person has deleted their account (the user: "this row
+  // will only appear in Manage Guest when at least 1 person has deleted their
+  // account"). Search finds it by what it shows ("Unknown User", "Deleted
+  // Accounts") — if you can see it, you can search it. Opens those photos in
+  // Guest Uploads.
+  const unknownRow = unknown && unknown.people >= 1 && matchesPersonSearch(search, '', 'Unknown User', 'Deleted Accounts') ? (
+    <TouchableOpacity key="unknown-user" style={styles.row} activeOpacity={0.7}
+      onPress={() => router.push({ pathname: '/guest-uploads', params: { slug: params.slug, adminPhone: params.userMobile || params.adminPhone || '', viewerRole: params.viewerRole, guestMobile: '', guestName: 'Unknown User', guestRole: 'user', guestContactName: 'Deleted Accounts', eventName: params.eventName ?? '', unknownUser: '1' } })}>
+      <View style={styles.guestInfo}>
+        <PersonLines name={`Unknown User · ${unknown.people}`} contactName="Deleted Accounts" phone="" photoCount={unknown.photos} />
+      </View>
+    </TouchableOpacity>
+  ) : null;
+
   const guestCount = guests.filter(g => g.role !== 'organiser').length;
 
   return (
@@ -158,7 +180,7 @@ export default function ManageGuestsScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <View style={styles.header}>
         <Text style={styles.title}>
-          Manage Guests{guestCount > 0 ? ` (${guestCount})` : ''}{totalPhotos != null ? ` · ${totalPhotos} photos` : ''}
+          Manage Guests{guestCount > 0 ? ` (${guestCount})` : ''}{totalPhotos != null ? ` · ${totalPhotos} ${totalPhotos === 1 ? 'photo' : 'photos'}` : ''}
         </Text>
         <TouchableOpacity onPress={() => router.back()}>
           <Text style={styles.close}>×</Text>
@@ -191,12 +213,14 @@ export default function ManageGuestsScreen() {
                 </TouchableOpacity>
               );
             })}
+            {unknownRow}
             <Text style={[styles.emptyText, { marginTop: 12 }]}>No guests have joined this event yet.</Text>
           </>
-        ) : shown.length === 0 ? (
+        ) : shown.length === 0 && !unknownRow ? (
           <Text style={styles.noMatch}>No one matches that search.</Text>
         ) : (
-          shown.map(guest => {
+          <>
+          {shown.map(guest => {
             const contactName = contactMap[guest.mobile] ?? null;
             const appName = guest.name || guest.mobile;
             return (
@@ -224,7 +248,9 @@ export default function ManageGuestsScreen() {
                 </View>
               </TouchableOpacity>
             );
-          })
+          })}
+          {unknownRow}
+          </>
         )}
       </ScrollView>
     </View>

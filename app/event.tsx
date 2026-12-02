@@ -172,13 +172,24 @@ type ListItem =
   | { type: 'my_uploads_empty'; key: string };
 
 type UploadFileResult = {
-  status: 'success' | 'duplicate' | 'upgraded' | 'failed' | 'cancelled';
+  // removed (2026-12-01): refused, because the Organiser removed that photo.
+  // Trying again cannot help, so it is never with the failed ones.
+  status: 'success' | 'duplicate' | 'upgraded' | 'failed' | 'cancelled' | 'removed';
   section: 'main' | 'other' | null;
   existingPhotoId?: string;
   newPhotoId?: string;
   uri: string;
   filename: string;
+  // The photo's ID on the phone, for a Retry (2026-12-01).
+  assetId?: string;
+  // Upload by Date's Retry only: not found on the phone again, so not uploaded.
+  notFound?: boolean;
 };
+
+// Report a photo, Stage 5 (2026-12-01, the user's yes): the approved words (T11),
+// shown under each refused photo, and as the summary when it was the only one.
+const REMOVED_UPLOAD_TEXT = 'This photo was removed by the Organiser.';
+const removedCountText = (n: number) => `${n} not uploaded (removed by the Organiser)`;
 
 // Which alert title fits the outcome. "Upload complete" is a lie when nothing
 // was uploaded, so the cases where it would mislead get their own title.
@@ -194,10 +205,15 @@ function uploadAlertTitle(
   if (results.length === 0 && preSkipped > 0) return 'Already uploaded';
   if (results.length > 0 && results.every(r => r.status === 'failed')) return 'Upload failed';
   if (results.length > 0 && results.every(r => r.status === 'cancelled')) return 'Upload cancelled';
+  if (results.some(r => r.status === 'removed')
+    && results.every(r => r.status === 'removed' || r.status === 'failed' || r.status === 'cancelled')) return 'Not uploaded';
   return 'Upload complete';
 }
 
-function summarizeUploadResults(results: UploadFileResult[]): string {
+function summarizeUploadResults(results: UploadFileResult[], preSkipped: number): string {
+  const removed = results.filter(r => r.status === 'removed').length;
+  // "This photo" is clear only when nothing else was in the upload.
+  if (removed === 1 && results.length === 1 && preSkipped === 0) return REMOVED_UPLOAD_TEXT;
   const mainSuccess = results.filter(r => r.status === 'success' && r.section === 'main').length;
   const otherSuccess = results.filter(r => r.status === 'success' && r.section === 'other').length;
   const upgraded = results.filter(r => r.status === 'upgraded').length;
@@ -209,6 +225,7 @@ function summarizeUploadResults(results: UploadFileResult[]): string {
   if (otherSuccess > 0) parts.push(`${otherSuccess} added to Other Photos Gallery`);
   if (upgraded > 0) parts.push(`${upgraded} better quality photo${upgraded > 1 ? 's' : ''} uploaded`);
   if (duplicates > 0) parts.push(`${duplicates} duplicate${duplicates > 1 ? 's' : ''} skipped`);
+  if (removed > 0) parts.push(removedCountText(removed));
   if (failed > 0) parts.push(`${failed} failed`);
   if (cancelled > 0) parts.push(`${cancelled} cancelled`);
   return parts.join(' · ') || 'Nothing uploaded';
@@ -361,6 +378,9 @@ let _bgDeselectedIds: Set<string> = new Set();
 // startDateUpload sets both from the screen's own state.
 let _bgIncludeWhatsapp = false;
 let _bgEventName = '';
+// A Retry from the bell (2026-12-01): ONLY these failed photos, never the whole
+// date, or photos the person deselected would be uploaded. null = a normal upload.
+let _bgRetryPhotos: UploadFileResult[] | null = null;
 
 // ⛔ THE SINGLE SOURCE OF "WHICH PHOTOS BELONG TO THIS DATE".
 // Both Upload by Date paths call this: the review screen (openPhotoSelectModal)
@@ -582,6 +602,27 @@ async function collectAssetsForDate(date: Date, opts: CollectOpts = {}): Promise
   return found;
 }
 
+// Upload by Date's Retry (2026-12-01): reads each failed photo again by its saved
+// ID. The same call and fields as a first upload, so the file, name and dates are
+// the same. ⛔ A photo is used ONLY if its ID, address and name all still match:
+// Android could give an old ID to a different photo. Otherwise it stays failed.
+async function assetsForRetry(
+  photos: UploadFileResult[],
+): Promise<{ found: MediaLibrary.Asset[]; missing: UploadFileResult[] }> {
+  const read = await Promise.all(photos.map(async (p) => {
+    if (!p.assetId) return null;
+    try {
+      const info = await MediaLibrary.getAssetInfoAsync(p.assetId);
+      return info && info.id === p.assetId && info.uri === p.uri && info.filename === p.filename ? info : null;
+    } catch { return null; }
+  }));
+  return {
+    found: read.filter((a): a is MediaLibrary.AssetInfo => a !== null),
+    missing: photos.filter((_, i) => !read[i])
+      .map(p => ({ status: 'failed' as const, section: null, uri: p.uri, filename: p.filename, assetId: p.assetId, notFound: true })),
+  };
+}
+
 // EXIF DateTimeOriginal looks like "2026:10:13 21:18:45". It is LOCAL time with
 // no timezone, and [[project-exif-timezone-logic]] is explicit that whatever is
 // in the photo is the truth, wherever it was taken.
@@ -619,7 +660,9 @@ async function backgroundUploadTask(): Promise<void> {
   // never hold separate copies of this query.
   // ⛔ The same two settings the review screen used, or the screen and the
   // upload disagree about which photos belong to this date.
-  const allAssets: MediaLibrary.Asset[] = await collectAssetsForDate(
+  // A Retry does not look through the date at all (see _bgRetryPhotos).
+  const retry = _bgRetryPhotos ? await assetsForRetry(_bgRetryPhotos) : null;
+  const allAssets: MediaLibrary.Asset[] = retry ? retry.found : await collectAssetsForDate(
     new Date(_bgDate),
     { includeWhatsapp: _bgIncludeWhatsapp, eventName: _bgEventName },
   );
@@ -638,8 +681,15 @@ async function backgroundUploadTask(): Promise<void> {
   const preSkipped = allAssets.filter(alreadyUploaded).length;
   const toUpload = allAssets.filter(asset => !alreadyUploaded(asset) && !_bgDeselectedIds.has(asset.id));
 
+  // Every result gets its photo's ID and library address, for a Retry. The
+  // photos a Retry could not find again stay failed.
+  const finished = (list: UploadFileResult[]): UploadFileResult[] => [
+    ...list.map((r, i) => ({ ...r, uri: toUpload[i].uri, assetId: toUpload[i].id })),
+    ...(retry?.missing ?? []),
+  ];
+
   if (toUpload.length === 0) {
-    _bgCompleteCb?.([], preSkipped);
+    _bgCompleteCb?.(finished([]), preSkipped);
     return;
   }
 
@@ -657,7 +707,7 @@ async function backgroundUploadTask(): Promise<void> {
   }));
 
   if (_bgCancelled) {
-    _bgCompleteCb?.(toUpload.map((a, i) => ({ status: 'cancelled' as const, section: null, uri: localUris[i], filename: a.filename })), preSkipped);
+    _bgCompleteCb?.(finished(toUpload.map(a => ({ status: 'cancelled' as const, section: null, uri: a.uri, filename: a.filename }))), preSkipped);
     return;
   }
 
@@ -670,7 +720,7 @@ async function backgroundUploadTask(): Promise<void> {
   });
 
   if (_bgCancelled) {
-    _bgCompleteCb?.(toUpload.map((a, i) => ({ status: 'cancelled' as const, section: null, uri: localUris[i], filename: a.filename })), preSkipped);
+    _bgCompleteCb?.(finished(toUpload.map(a => ({ status: 'cancelled' as const, section: null, uri: a.uri, filename: a.filename }))), preSkipped);
     return;
   }
 
@@ -761,7 +811,9 @@ async function backgroundUploadTask(): Promise<void> {
         } else {
           const proc = await processUpload(slug, stagingKey, filename, eventUserId ?? undefined, asTime(asset.modificationTime), phoneDateOf(asset));
           tSave = Date.now(); // ⏱ timer only
-          if (proc.error) {
+          if (proc.removed === true) { // before the error check: it carries an error text too
+            result = { status: 'removed', section: null, uri: asset.uri, filename };
+          } else if (proc.error) {
             result = { status: 'failed', section: null, uri: asset.uri, filename };
           } else if (proc.duplicate) {
             result = { status: 'duplicate', section: proc.inMainTimeline ? 'main' : 'other', existingPhotoId: proc.existingPhotoId, uri: asset.uri, filename };
@@ -802,7 +854,7 @@ async function backgroundUploadTask(): Promise<void> {
     }
   }
 
-  _bgCompleteCb?.(results, preSkipped);
+  _bgCompleteCb?.(finished(results), preSkipped);
 }
 
 type PhotoThumbProps = {
@@ -1022,7 +1074,10 @@ export default function EventScreen() {
   const zipAbortRef = useRef<AbortController | null>(null);
   const zipTaskRef = useRef<{ cancelAsync: () => Promise<void> } | null>(null);
   const bgUploadCancelledRef = useRef(false);
-  const retryNotifIdRef = useRef<string | null>(null);
+  // The bell entry that the failed photos box belongs to (null = opened from the
+  // pop-up). Set together with failedAssetsRef. The upload itself is GIVEN its
+  // entry (2026-12-01): one that stops early can never leave it to the next one.
+  const failedNotifIdRef = useRef<string | null>(null);
 
   // Background upload by date
   const [bgUploading, setBgUploading] = useState(false);
@@ -1055,6 +1110,10 @@ export default function EventScreen() {
   const [failedResults, setFailedResults] = useState<UploadFileResult[]>([]);
   const [failedViewerVisible, setFailedViewerVisible] = useState(false);
   const failedAssetsRef = useRef<ImagePicker.ImagePickerAsset[]>([]);
+  // The photos refused (removed by the Organiser) beside those failed ones. Always
+  // set together with failedAssetsRef: a Retry does not try them again, but its
+  // results still show them.
+  const failedRefusedRef = useRef<UploadFileResult[]>([]);
   const { showAlert, alertOverlay, isAlertVisible, backAlert } = useAlert();
 
   // ⭐ REPORT A PHOTO (2026-11-30, the user's yes). The rules and words are in
@@ -1596,7 +1655,12 @@ export default function EventScreen() {
     }
   }, [selectMode, deleteMode]);
 
-  async function handleUpload(source: 'camera' | 'gallery', retryAssets?: ImagePicker.ImagePickerAsset[]) {
+  async function handleUpload(
+    source: 'camera' | 'gallery',
+    retryAssets?: ImagePicker.ImagePickerAsset[],
+    refusedBefore: UploadFileResult[] = [], // a Retry only: refused in the earlier try
+    retryNotifId: string | null = null, // a Retry from the bell only: its entry
+  ) {
     let assets: ImagePicker.ImagePickerAsset[];
 
     if (retryAssets) {
@@ -1802,6 +1866,13 @@ export default function EventScreen() {
       setBgUploading(false);
       setBgUploadProgress({ current: 0, total: 0 });
       setBgCancelRequested(false);
+      if (retryNotifId) { // nothing is left to retry in that entry
+        await mergeUploadNotification(slug, retryNotifId, {
+          photosAdded: 0, duplicatesSkipped: 0, upgradesFound: 0, failedCount: 0, duplicateData: [], failedData: [], removedData: [],
+          preSkipped: pickerPreSkipped,
+        }, []);
+        await refreshNotifications();
+      }
       showAlert(
         'Already uploaded',
         `All ${pickerPreSkipped} photo${pickerPreSkipped > 1 ? 's' : ''} you selected ${pickerPreSkipped > 1 ? 'are' : 'is'} already in this event.`
@@ -1910,7 +1981,9 @@ export default function EventScreen() {
             } else {
               const proc = await processUpload(slug, stagingKey, filename, eventUserId ?? undefined, resolvedTimes[index], resolvedPhoneDates[index]);
               tSave = Date.now(); // ⏱ timer only
-              if (proc.error) {
+              if (proc.removed === true) { // before the error check: it carries an error text too
+                result = { status: 'removed', section: null, uri: asset.uri, filename };
+              } else if (proc.error) {
                 result = { status: 'failed', section: null, uri: asset.uri, filename };
               } else if (proc.duplicate) {
                 result = { status: 'duplicate', section: proc.inMainTimeline ? 'main' : 'other', existingPhotoId: proc.existingPhotoId, uri: asset.uri, filename };
@@ -1945,6 +2018,12 @@ export default function EventScreen() {
     await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 
     const finalResults = results.filter(Boolean) as UploadFileResult[];
+    // What people see. The bell gets only finalResults: the earlier entry already
+    // has the earlier ones, so each refused photo is counted once.
+    const shownResults = [
+      ...refusedBefore.filter(r => !finalResults.some(f => f.uri === r.uri && f.status !== 'cancelled')),
+      ...finalResults,
+    ];
 
     setBgUploading(false);
     setBgUploadProgress({ current: 0, total: 0 });
@@ -1961,22 +2040,32 @@ export default function EventScreen() {
     const withSkipped = (base: string) =>
       pickerPreSkipped > 0 ? `${base} · ${pickerPreSkipped} already uploaded` : base;
     const timerLabel = uiTimerLabel(finalResults.length, 'upload-pick', finalResults, pickerPreSkipped); // ⏱ timer only
-    setUploadSummary(withSkipped(summarizeUploadResults(finalResults)) + timerLabel);
+    setUploadSummary(withSkipped(summarizeUploadResults(shownResults, pickerPreSkipped)) + timerLabel);
 
-    const summary = withSkipped(summarizeUploadResults(finalResults)) + timerLabel;
+    const summary = withSkipped(summarizeUploadResults(shownResults, pickerPreSkipped)) + timerLabel;
     const dupsAndUpgrades = finalResults.filter(r => r.status === 'duplicate' || r.status === 'upgraded');
+    const removed = shownResults.filter(r => r.status === 'removed');
     const failed = finalResults.filter(r => r.status === 'failed');
     const failedAssets = assets.filter((_, i) => results[i]?.status === 'failed');
+    // For the bell: the failed photos with their ID. After a cancelled Retry, also
+    // the ones it did not reach, so they can still be retried (2026-12-01).
+    const stillFailed: UploadFileResult[] = assets.flatMap((a, i) => {
+      const status = results[i]?.status ?? 'cancelled';
+      if (status !== 'failed' && !(retryNotifId && status === 'cancelled')) return [];
+      return [{ status: 'failed' as const, section: null, uri: a.uri, filename: resolvedFilenames[i], assetId: a.assetId ?? undefined }];
+    });
 
     const alertButtons: { text: string; onPress?: () => void }[] = [];
-    if (dupsAndUpgrades.length > 0) {
+    if (dupsAndUpgrades.length + removed.length > 0) {
       alertButtons.push({
         text: 'View Photos',
-        onPress: () => { setDuplicateResults(dupsAndUpgrades); setDuplicateViewerIndex(0); setDuplicateViewerVisible(true); },
+        onPress: () => { setDuplicateResults([...dupsAndUpgrades, ...removed]); setDuplicateViewerIndex(0); setDuplicateViewerVisible(true); },
       });
     }
     if (failed.length > 0) {
       failedAssetsRef.current = failedAssets;
+      failedRefusedRef.current = removed;
+      failedNotifIdRef.current = null;
       alertButtons.push({
         text: 'View failed',
         onPress: () => { setFailedResults(failed); setFailedViewerVisible(true); },
@@ -1987,13 +2076,13 @@ export default function EventScreen() {
       photosAdded: finalResults.filter(r => r.status === 'success').length,
       duplicatesSkipped: finalResults.filter(r => r.status === 'duplicate').length,
       upgradesFound: finalResults.filter(r => r.status === 'upgraded').length,
-      failedCount: failed.length,
+      failedCount: stillFailed.length,
       duplicateData: dupsAndUpgrades,
-      failedData: failed,
+      failedData: stillFailed,
+      removedData: finalResults.filter(r => r.status === 'removed'),
     };
-    if (retryNotifIdRef.current) {
-      await mergeUploadNotification(slug, retryNotifIdRef.current, notifPayload);
-      retryNotifIdRef.current = null;
+    if (retryNotifId) {
+      await mergeUploadNotification(slug, retryNotifId, notifPayload, finalResults.filter(r => r.status !== 'cancelled').map(r => r.uri));
     } else {
       await saveUploadNotification(slug, { timestamp: new Date().toISOString(), source: 'individual', ...notifPayload });
     }
@@ -2002,7 +2091,7 @@ export default function EventScreen() {
       await showUploadCompleteNotification(summary);
     } else {
       showAlert(
-        uploadAlertTitle(finalResults, pickerPreSkipped, false),
+        uploadAlertTitle(shownResults, pickerPreSkipped, false),
         summary,
         alertButtons,
       );
@@ -2013,7 +2102,9 @@ export default function EventScreen() {
     date: Date,
     deselectedIds: Set<string> = new Set(),
     includeWhatsapp = false,
+    retryOf: UploadNotification | null = null, // a Retry from the bell only: its entry
   ) {
+    _bgRetryPhotos = retryOf ? (retryOf.failedData as UploadFileResult[]) : null;
     _bgDeselectedIds = deselectedIds;
     // ⛔ Hand the screen's own setting to the upload. Without this the upload
     // re-queries with the DEFAULT and silently drops every WhatsApp photo the
@@ -2060,24 +2151,30 @@ export default function EventScreen() {
       } else if (results.length === 0 && preSkipped === 0) {
         summary = `There are no photos from ${dateLabel} on this phone.`;
       } else {
-        const base = summarizeUploadResults(results);
+        const base = summarizeUploadResults(results, preSkipped);
         summary = preSkipped > 0 ? `${base} · ${preSkipped} already uploaded` : base;
       }
       summary += uiTimerLabel(results.length, 'upload-date', results, preSkipped); // ⏱ timer only
       setUploadSummary(summary);
       const dupsAndUpgrades = results.filter(r => r.status === 'duplicate' || r.status === 'upgraded');
+      const removed = results.filter(r => r.status === 'removed');
       const failedResults = results.filter(r => r.status === 'failed');
+      // For the bell: after a cancelled Retry, the photos it did not reach stay
+      // failed, so they can still be retried (2026-12-01).
+      const stillFailed = !retryOf ? failedResults : results
+        .filter(r => r.status === 'failed' || r.status === 'cancelled')
+        .map(r => ({ ...r, status: 'failed' as const }));
       const byDateNotifPayload = {
         photosAdded: results.filter(r => r.status === 'success').length,
         duplicatesSkipped: results.filter(r => r.status === 'duplicate').length,
         upgradesFound: results.filter(r => r.status === 'upgraded').length,
-        failedCount: failedResults.length,
+        failedCount: stillFailed.length,
         duplicateData: dupsAndUpgrades,
-        failedData: failedResults,
+        failedData: stillFailed,
+        removedData: removed,
       };
-      if (retryNotifIdRef.current) {
-        await mergeUploadNotification(slug, retryNotifIdRef.current, byDateNotifPayload);
-        retryNotifIdRef.current = null;
+      if (retryOf) {
+        await mergeUploadNotification(slug, retryOf.id, byDateNotifPayload, results.filter(r => r.status !== 'cancelled').map(r => r.uri));
       } else {
         await saveUploadNotification(slug, { timestamp: new Date().toISOString(), source: 'by_date', uploadDate: _bgDate, preSkipped, ...byDateNotifPayload });
       }
@@ -2093,23 +2190,30 @@ export default function EventScreen() {
       // The buttons now mirror the picker's too: it offered "View failed" and
       // this path did not, despite having the same failure data.
       const byDateButtons: { text: string; onPress?: () => void }[] = [];
-      if (dupsAndUpgrades.length > 0) {
+      if (dupsAndUpgrades.length + removed.length > 0) {
         byDateButtons.push({
           text: 'View Photos',
-          onPress: () => { setDuplicateResults(dupsAndUpgrades); setDuplicateViewerIndex(0); setDuplicateViewerVisible(true); },
+          onPress: () => { setDuplicateResults([...dupsAndUpgrades, ...removed]); setDuplicateViewerIndex(0); setDuplicateViewerVisible(true); },
         });
       }
-      if (failedResults.length > 0) {
+      // ⛔ Not one that a Retry could not find on the phone again: a different
+      // photo could now have its ID or its address. It stays failed in the bell.
+      const canRetry = failedResults.filter(r => !r.notFound);
+      if (canRetry.length > 0) {
         // The viewer's Retry reuses failedAssetsRef, so it has to be populated
         // or Retry would act on whatever the last gallery upload left behind.
         // Reconstructed the same way the notifications panel does it for a
         // by-date failure — these came from MediaLibrary, not the picker.
-        failedAssetsRef.current = failedResults.map(
-          r => ({ uri: r.uri, fileName: r.filename, assetId: undefined } as unknown as ImagePicker.ImagePickerAsset)
+        // With the photo's ID (2026-12-01), so a Retry reads the same file, name and
+        // dates as the first try.
+        failedRefusedRef.current = removed;
+        failedNotifIdRef.current = null;
+        failedAssetsRef.current = canRetry.map(
+          r => ({ uri: r.uri, fileName: r.filename, assetId: r.assetId } as unknown as ImagePicker.ImagePickerAsset)
         );
         byDateButtons.push({
           text: 'View failed',
-          onPress: () => { setFailedResults(failedResults); setFailedViewerVisible(true); },
+          onPress: () => { setFailedResults(canRetry); setFailedViewerVisible(true); },
         });
       }
       byDateButtons.push({ text: 'OK' });
@@ -3529,14 +3633,18 @@ export default function EventScreen() {
             // the user's choice on 2026-10-08. Ordered here rather than where
             // duplicateResults is set, so the four sources (two upload paths
             // and two notification replays) all behave the same.
+            // Last (2026-12-01): photos refused because the Organiser removed them.
             const ordered = [
-              ...duplicateResults.filter(r => r.status !== 'upgraded'),
+              ...duplicateResults.filter(r => r.status !== 'upgraded' && r.status !== 'removed'),
               ...duplicateResults.filter(r => r.status === 'upgraded'),
+              ...duplicateResults.filter(r => r.status === 'removed'),
             ];
-            const duplicateCount = ordered.filter(r => r.status !== 'upgraded').length;
-            const upgradedCount = ordered.length - duplicateCount;
+            const removedCount = ordered.filter(r => r.status === 'removed').length;
+            const upgradedCount = ordered.filter(r => r.status === 'upgraded').length;
+            const duplicateCount = ordered.length - upgradedCount - removedCount;
             const cur = ordered[duplicateViewerIndex];
             const isUpgrade = cur?.status === 'upgraded';
+            const isRemoved = cur?.status === 'removed';
             const existingThumbUrl = cur?.existingPhotoId
               ? photoUrls[cur.existingPhotoId]?.thumbUrl ?? photoUrls[cur.existingPhotoId]?.displayUrl
               : null;
@@ -3544,7 +3652,9 @@ export default function EventScreen() {
               <>
                 <View style={[styles.skippedHeader, { paddingTop: insets.top + 12 }]}>
                   <Text style={styles.skippedTitle}>
-                    {isUpgrade
+                    {isRemoved
+                      ? `Not uploaded ${duplicateViewerIndex - duplicateCount - upgradedCount + 1} of ${removedCount}`
+                      : isUpgrade
                       ? `Upgraded ${duplicateViewerIndex - duplicateCount + 1} of ${upgradedCount}`
                       : `Duplicate ${duplicateViewerIndex + 1} of ${duplicateCount}`}
                   </Text>
@@ -3553,7 +3663,12 @@ export default function EventScreen() {
                   </TouchableOpacity>
                 </View>
                 {cur && (
-                  isUpgrade ? (
+                  isRemoved ? (
+                    <View style={styles.dupBodyUpgrade}>
+                      <Image source={{ uri: cur.uri }} style={styles.dupUpgradePhoto} resizeMode="contain" />
+                      <Text style={styles.dupUpgradeMsg}>{REMOVED_UPLOAD_TEXT}</Text>
+                    </View>
+                  ) : isUpgrade ? (
                     <View style={styles.dupBodyUpgrade}>
                       <Text style={styles.dupUpgradeLabel}>Higher quality version saved</Text>
                       <Image source={{ uri: cur.uri }} style={styles.dupUpgradePhoto} resizeMode="contain" />
@@ -3605,7 +3720,7 @@ export default function EventScreen() {
           <View style={[styles.uploadOverlayCard, styles.failedViewerCard]}>
             <View style={styles.uploadOverlayHeader}>
               <Text style={styles.uploadOverlayTitle}>{failedResults.length} photo{failedResults.length > 1 ? 's' : ''} failed to upload</Text>
-              <TouchableOpacity onPress={() => { retryNotifIdRef.current = null; setFailedViewerVisible(false); }}>
+              <TouchableOpacity onPress={() => setFailedViewerVisible(false)}>
                 <Text style={styles.skippedClose}>×</Text>
               </TouchableOpacity>
             </View>
@@ -3619,14 +3734,14 @@ export default function EventScreen() {
                 style={styles.failedRetryBtn}
                 onPress={() => {
                   setFailedViewerVisible(false);
-                  handleUpload('gallery', failedAssetsRef.current);
+                  handleUpload('gallery', failedAssetsRef.current, failedRefusedRef.current, failedNotifIdRef.current);
                 }}
               >
                 <Text style={styles.failedRetryText}>Retry</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.failedDismissBtn}
-                onPress={() => { retryNotifIdRef.current = null; setFailedViewerVisible(false); }}
+                onPress={() => setFailedViewerVisible(false)}
               >
                 <Text style={styles.failedDismissText}>Dismiss</Text>
               </TouchableOpacity>
@@ -4120,18 +4235,20 @@ export default function EventScreen() {
                 if (item.photosAdded > 0) parts.push(`${item.photosAdded} added`);
                 if (item.duplicatesSkipped > 0) parts.push(`${item.duplicatesSkipped} duplicate${item.duplicatesSkipped > 1 ? 's' : ''} skipped`);
                 if (item.upgradesFound > 0) parts.push(`${item.upgradesFound} upgraded`);
+                const removedInEntry = item.removedData?.length ?? 0; // none in older entries
+                if (removedInEntry > 0) parts.push(removedCountText(removedInEntry));
                 if (item.failedCount > 0) parts.push(`${item.failedCount} failed`);
                 let summary: string;
                 if (parts.length > 0) {
                   summary = parts.join(' · ');
-                } else if (item.source === 'by_date' && (item.preSkipped ?? 0) > 0) {
+                } else if ((item.preSkipped ?? 0) > 0) {
                   summary = `${item.preSkipped} already uploaded, nothing new`;
                 } else if (item.source === 'by_date') {
                   summary = 'No photos found for this date';
                 } else {
                   summary = 'Nothing uploaded';
                 }
-                const hasDups = item.duplicateData.length > 0;
+                const hasDups = item.duplicateData.length + removedInEntry > 0;
                 const hasFailed = (item.failedCount ?? 0) > 0 && (item.failedData?.length ?? 0) > 0;
                 return (
                   <Swipeable
@@ -4153,7 +4270,7 @@ export default function EventScreen() {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.notifCardDate}>{dateStr} · {timeStr}</Text>
                         {(() => {
-                          const total = (item.photosAdded ?? 0) + (item.duplicatesSkipped ?? 0) + (item.upgradesFound ?? 0) + (item.failedCount ?? 0) + (item.preSkipped ?? 0);
+                          const total = (item.photosAdded ?? 0) + (item.duplicatesSkipped ?? 0) + (item.upgradesFound ?? 0) + (item.failedCount ?? 0) + (item.preSkipped ?? 0) + removedInEntry;
                           const label = item.source === 'by_date' ? 'Upload by date' : 'Manual upload';
                           return <Text style={styles.notifCardSource}>{label}{total > 0 ? ` · Total ${total} photo${total !== 1 ? 's' : ''}` : ''}</Text>;
                         })()}
@@ -4176,7 +4293,7 @@ export default function EventScreen() {
                           style={styles.notifViewDupsBtn}
                           onPress={() => {
                             setNotificationsVisible(false);
-                            setDuplicateResults(item.duplicateData as any);
+                            setDuplicateResults([...item.duplicateData, ...(item.removedData ?? [])] as any);
                             setDuplicateViewerIndex(0);
                             setDuplicateViewerVisible(true);
                           }}
@@ -4189,22 +4306,32 @@ export default function EventScreen() {
                           style={styles.notifViewDupsBtn}
                           onPress={() => {
                             setNotificationsVisible(false);
-                            retryNotifIdRef.current = item.id;
+                            failedNotifIdRef.current = item.id;
                             setFailedResults(item.failedData as any);
-                            failedAssetsRef.current = item.failedData.map(r => ({ uri: r.uri, fileName: r.filename, assetId: undefined } as any));
+                            failedRefusedRef.current = (item.removedData ?? []) as any;
+                            // iPhone only: its photo IDs are never reused, so no check is needed.
+                            failedAssetsRef.current = item.failedData.map(r => ({ uri: r.uri, fileName: r.filename, assetId: Platform.OS === 'ios' ? r.assetId : undefined } as any));
                             setFailedViewerVisible(true);
                           }}
                         >
                           <Text style={styles.notifViewDupsText}>View failed / Retry</Text>
                         </TouchableOpacity>
                       )}
-                      {hasFailed && item.source === 'by_date' && item.uploadDate && (
+                      {/* ⛔ Only when every failed photo has its ID (entries since
+                          2026-12-01): without it, a Retry would have to upload the
+                          whole date, with the photos the person deselected. */}
+                      {hasFailed && item.source === 'by_date' && item.uploadDate && item.failedData.every(r => r.assetId) && (
                         <TouchableOpacity
                           style={styles.notifViewDupsBtn}
                           onPress={() => {
                             setNotificationsVisible(false);
-                            retryNotifIdRef.current = item.id;
-                            startDateUpload(new Date(item.uploadDate!));
+                            // ⛔ Never during another upload: it would replace that
+                            // upload's choices, such as its deselected photos.
+                            if (bgUploading) {
+                              showAlert('Upload in progress', 'A background upload is already running. Please wait for it to complete.');
+                              return;
+                            }
+                            startDateUpload(new Date(item.uploadDate!), undefined, undefined, item);
                           }}
                         >
                           <Text style={styles.notifViewDupsText}>Retry</Text>

@@ -339,12 +339,17 @@ export async function getReportedCount(slug: string): Promise<number | null> {
 }
 
 // thumbUrl can be null (no small picture). `uploaded` never says who, how many or when.
-export type OrganiserReport = {
-  photoId: string; status: ReportStatus; thumbUrl: string | null; uploaderName: string | null; count: number;
+// displayUrl / takenAt (2026-12-03): the full-screen photo on Reported Photos.
+// Optional: a server from before that change does not send them.
+type ReportPicture = { thumbUrl: string | null; displayUrl?: string | null; takenAt?: string | null };
+export type OrganiserReport = ReportPicture & {
+  photoId: string; status: ReportStatus; uploaderName: string | null; count: number;
   reports: { name: string; note: string | null; organiserNote: string | null; reportedAt: string }[];
 };
-export type MyReport = { photoId: string; status: ReportStatus; thumbUrl: string | null; note: string | null; organiserNote: string | null };
-export type MyReportedPhoto = { photoId: string; status: ReportStatus; thumbUrl: string | null };
+export type MyReport = ReportPicture & {
+  photoId: string; status: ReportStatus; uploaderName?: string | null; note: string | null; organiserNote: string | null;
+};
+export type MyReportedPhoto = ReportPicture & { photoId: string; status: ReportStatus };
 export type ReportedPhotosData =
   | { role: 'organiser'; photos: OrganiserReport[] }
   | { role: 'coadmin' | 'user'; findMyPhotos: boolean; photosShown: boolean; reported: MyReport[]; uploaded: MyReportedPhoto[] };

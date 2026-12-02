@@ -35,6 +35,12 @@ type Props<T> = {
   busy: LightboxBusy;
   /** Top buttons of the photo screens. Omit for the Recycle bin. */
   actions?: { canDelete: boolean; onDelete: () => void; onDownload: () => void; onShare: () => void };
+  /**
+   * A screen's OWN top buttons, in the same place, instead of `actions`
+   * (2026-12-03: Reported Photos — Remove / Keep or Withdraw report, no
+   * Download or Share). The other screens do not pass it.
+   */
+  topButtons?: ReactNode;
   /** The photo screens' standard bottom text. */
   caption?: { uploadedBy?: string | null; takenAt?: string | null };
   /**
@@ -90,6 +96,7 @@ export default function PhotoLightbox<T>(p: Props<T>) {
               </TouchableOpacity>
             </View>
           )}
+          {!p.actions && p.topButtons && <View style={styles.actions}>{p.topButtons}</View>}
           {/* Close. A normal item in the row, NOT positioned by hand: the same
               centring that lines up the buttons lines this up too, on every
               device (event.tsx history, 2026-10-10). */}

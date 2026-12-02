@@ -60,11 +60,15 @@ type ListItem =
   | { type: 'date_header'; date: string; ids: string[]; key: string }
   | { type: 'photo_row'; ids: string[]; startIndex: number; key: string };
 
+// ⭐ 2026-12-02 (the user: "Yes to both"): the YEAR is shown when it is not
+// this year (India time) — "9 Oct 2008"; this year's photos stay "2 Dec".
 function formatDateLabel(iso: string) {
   if (!iso) return '';
-  return new Date(iso).toLocaleDateString('en-IN', {
-    day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata',
-  });
+  const d = new Date(iso);
+  const year = (x: Date) => x.toLocaleDateString('en-IN', { year: 'numeric', timeZone: 'Asia/Kolkata' });
+  return d.toLocaleDateString('en-IN', year(d) === year(new Date())
+    ? { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }
+    : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 }
 
 function chunk<T>(arr: T[], size: number): T[][] {
@@ -285,10 +289,16 @@ export default function MyPhotosScreen() {
         else groups.push({ date: d, ids: [p.id] });
       }
       let globalIdx = 0;
+      // ⭐ Keys (2026-12-02): two groups with the same heading shared a key and
+      // the list drew a row blank (SR Test). The heading now has the year; a
+      // heading that comes back a second time gets _2, _3 … (keys stay stable).
+      const seenMain = new Map<string, number>();
       for (const g of groups) {
-        items.push({ type: 'date_header', date: g.date, ids: g.ids, key: `date_main_${g.date}` });
+        const n = (seenMain.get(g.date) ?? 0) + 1; seenMain.set(g.date, n);
+        const gk = n === 1 ? g.date : `${g.date}_${n}`;
+        items.push({ type: 'date_header', date: g.date, ids: g.ids, key: `date_main_${gk}` });
         for (let i = 0; i < g.ids.length; i += COLS) {
-          items.push({ type: 'photo_row', ids: g.ids.slice(i, i + COLS), startIndex: globalIdx + i, key: `row_main_${g.date}_${i}` });
+          items.push({ type: 'photo_row', ids: g.ids.slice(i, i + COLS), startIndex: globalIdx + i, key: `row_main_${gk}_${i}` });
         }
         globalIdx += g.ids.length;
       }
@@ -309,10 +319,13 @@ export default function MyPhotosScreen() {
         else groups.push({ date: d, ids: [p.id] });
       }
       let globalIdx = mainCount;
+      const seenOther = new Map<string, number>();
       for (const g of groups) {
-        items.push({ type: 'date_header', date: g.date, ids: g.ids, key: `date_other_${g.date}` });
+        const n = (seenOther.get(g.date) ?? 0) + 1; seenOther.set(g.date, n);
+        const gk = n === 1 ? g.date : `${g.date}_${n}`;
+        items.push({ type: 'date_header', date: g.date, ids: g.ids, key: `date_other_${gk}` });
         for (let i = 0; i < g.ids.length; i += COLS) {
-          items.push({ type: 'photo_row', ids: g.ids.slice(i, i + COLS), startIndex: globalIdx + i, key: `row_other_${g.date}_${i}` });
+          items.push({ type: 'photo_row', ids: g.ids.slice(i, i + COLS), startIndex: globalIdx + i, key: `row_other_${gk}_${i}` });
         }
         globalIdx += g.ids.length;
       }

@@ -72,9 +72,16 @@ type ListItem =
   | { type: 'date_header'; date: string; key: string; ids: string[] }
   | { type: 'photo_row'; photos: GuestPhotoItem[]; startIndex: number; key: string };
 
+// ⭐ 2026-12-02 (the user: "Yes to both"): India time, as the Event screen and
+// Find My Photos (this used the phone's own time zone), the same 'en-IN' style
+// ("Sept"), and the YEAR when it is not this year — "9 Oct 2008". Without the
+// year, 9 Oct 2008 and 9 Oct 2010 were put under ONE heading.
 function formatDate(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const year = (x: Date) => x.toLocaleDateString('en-IN', { year: 'numeric', timeZone: 'Asia/Kolkata' });
+  return d.toLocaleDateString('en-IN', year(d) === year(new Date())
+    ? { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }
+    : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 }
 
 function chunk<T>(arr: T[], size: number): T[][] {
@@ -396,7 +403,9 @@ export default function GuestUploadsScreen() {
       }
       for (const group of groups) {
         // ⚠ Keys carry the section: two dates can repeat across sections and
-        // duplicate keys would make the list misbehave.
+        // duplicate keys would make the list misbehave. (2026-12-02: groups.find
+        // keeps ONE group per heading, and the heading now has the year, so the
+        // heading alone is unique here.)
         items.push({ type: 'date_header', date: group.date, key: `date_${tag}_${group.date}`, ids: group.photos.map(p => p.id) });
         const rows = chunk(group.photos, 3);
         for (let r = 0; r < rows.length; r++) {

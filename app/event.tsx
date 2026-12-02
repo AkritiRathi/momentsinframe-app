@@ -2850,8 +2850,15 @@ export default function EventScreen() {
     const orderedMain = effSort === 'desc' ? [...baseMain].reverse() : baseMain;
     const otherList = effSort === 'desc' ? [...baseOther].reverse() : baseOther;
 
+    // ⭐ 2026-12-02 (the user: "Yes to both"): the YEAR is shown when it is not
+    // this year (India time) — "9 Oct 2008"; this year's photos stay "2 Dec".
+    // Without it, 9 Oct 2008 and 9 Oct 2010 both read "9 Oct". India time as before.
     function formatDateLabel(takenAt: string): string {
-      return new Date(takenAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+      const d = new Date(takenAt);
+      const year = (x: Date) => x.toLocaleDateString('en-IN', { year: 'numeric', timeZone: 'Asia/Kolkata' });
+      return d.toLocaleDateString('en-IN', year(d) === year(new Date())
+        ? { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }
+        : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
     }
 
     if (orderedMain.length > 0) {
@@ -2867,10 +2874,17 @@ export default function EventScreen() {
           else groups.push({ date: dateLabel, photos: [p] });
         }
         let mainGlobalIndex = 0;
+        // ⭐ Keys (2026-12-02): the heading (now with the year) is the key; only a
+        // heading that comes back a SECOND time gets _2, _3 … so keys never clash
+        // and stay the same when the order flips (drag-to-select stores row
+        // heights by key — the independent review, 2026-12-02).
+        const seenMain = new Map<string, number>();
         for (const group of groups) {
-          items.push({ type: 'date_header', date: group.date, photos: group.photos, section: 'main', key: `date_main_${group.date}` });
+          const n = (seenMain.get(group.date) ?? 0) + 1; seenMain.set(group.date, n);
+          const gk = n === 1 ? group.date : `${group.date}_${n}`;
+          items.push({ type: 'date_header', date: group.date, photos: group.photos, section: 'main', key: `date_main_${gk}` });
           for (let i = 0; i < group.photos.length; i += 3) {
-            items.push({ type: 'photo_row', photos: group.photos.slice(i, i + 3), section: 'main', startIndex: mainGlobalIndex + i, key: `row_main_date_${group.date}_${i}` });
+            items.push({ type: 'photo_row', photos: group.photos.slice(i, i + 3), section: 'main', startIndex: mainGlobalIndex + i, key: `row_main_date_${gk}_${i}` });
           }
           mainGlobalIndex += group.photos.length;
         }
@@ -2893,10 +2907,13 @@ export default function EventScreen() {
           else groups.push({ date: dateLabel, photos: [p] });
         }
         let otherGlobalIndex = 0;
+        const seenOther = new Map<string, number>();
         for (const group of groups) {
-          items.push({ type: 'date_header', date: group.date, photos: group.photos, section: 'other', key: `date_other_${group.date}` });
+          const n = (seenOther.get(group.date) ?? 0) + 1; seenOther.set(group.date, n);
+          const gk = n === 1 ? group.date : `${group.date}_${n}`;
+          items.push({ type: 'date_header', date: group.date, photos: group.photos, section: 'other', key: `date_other_${gk}` });
           for (let i = 0; i < group.photos.length; i += 3) {
-            items.push({ type: 'photo_row', photos: group.photos.slice(i, i + 3), section: 'other', startIndex: otherGlobalIndex + i, key: `row_other_date_${group.date}_${i}` });
+            items.push({ type: 'photo_row', photos: group.photos.slice(i, i + 3), section: 'other', startIndex: otherGlobalIndex + i, key: `row_other_date_${gk}_${i}` });
           }
           otherGlobalIndex += group.photos.length;
         }

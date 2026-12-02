@@ -141,6 +141,9 @@ export default function ReportedPhotosScreen() {
   // The photo open full screen (its item key), and the details panel on it.
   const [viewerKey, setViewerKey] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  // The Event screen's Delete button width, measured, given to Remove and
+  // Keep (0 = not measured yet).
+  const [deleteWidth, setDeleteWidth] = useState(0);
 
   // The newest read wins; a photo that turns out removed here also goes from
   // the screens behind (also when the answer to Remove itself was lost).
@@ -314,10 +317,30 @@ export default function ReportedPhotosScreen() {
       const photoId = current.photoId;
       return (
         <>
-          <TouchableOpacity style={[styles.lbBtn, styles.lbRemove, busy && styles.dim]} disabled={busy} onPress={() => setAsking({ what: 'remove', photoId })}>
-            <Text style={[styles.lbBtnText, { color: '#fff' }]}>Remove</Text>
+          {/* ⭐ Remove and Keep = EXACTLY the Event screen's Delete button,
+              only filled red / yellow (the user, 2026-12-03: "Yes"). An
+              invisible "Delete" button with the same style is measured, and
+              both take its width — so they match it at any text size. */}
+          <View style={styles.measure} pointerEvents="none">
+            <View
+              style={styles.lbBtn}
+              onLayout={e => { const w = Math.round(e.nativeEvent.layout.width); if (w !== deleteWidth) setDeleteWidth(w); }}
+            >
+              <Text style={styles.lbBtnText}>Delete</Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            style={[styles.lbBtn, styles.lbRemove, deleteWidth > 0 && styles.lbFixed, deleteWidth > 0 && { width: deleteWidth }, busy && styles.dim]}
+            disabled={busy}
+            onPress={() => setAsking({ what: 'remove', photoId })}
+          >
+            <Text style={[styles.lbBtnText, { color: '#fff' }]} numberOfLines={1}>Remove</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[styles.lbBtn, styles.lbKeep, busy && styles.dim]} disabled={busy} onPress={() => setAsking({ what: 'keep', photoId })}>
+          <TouchableOpacity
+            style={[styles.lbBtn, styles.lbKeep, deleteWidth > 0 && styles.lbFixed, deleteWidth > 0 && { width: deleteWidth }, busy && styles.dim]}
+            disabled={busy}
+            onPress={() => setAsking({ what: 'keep', photoId })}
+          >
             <Text style={[styles.lbBtnText, { color: Colors.background }]}>Keep</Text>
           </TouchableOpacity>
         </>
@@ -556,11 +579,18 @@ const styles = StyleSheet.create({
   organiserNote: { marginTop: 8 },
   noteLabel: { fontSize: 12, color: Colors.textMuted },
   noteText: { fontSize: 13, lineHeight: 19, color: Colors.white, marginTop: 2 },
-  // The full-screen photo's top buttons: the shape of its Download / Share.
-  lbBtn: { borderWidth: 0.5, borderColor: '#2a2a2a', borderRadius: 7, paddingHorizontal: 12, paddingVertical: 6 },
+  // The full-screen photo's top buttons: the size and text of its Download /
+  // Share (components/PhotoLightbox.tsx btn / btnText). Remove and Keep keep
+  // their solid red / yellow (the user, 2026-12-03: "yes"); Withdraw report
+  // looks exactly like Download.
+  lbBtn: { borderWidth: 0.5, borderColor: '#2a2a2a', borderRadius: 7, paddingHorizontal: 12, paddingVertical: 6, alignItems: 'center' },
   lbRemove: { backgroundColor: Colors.danger, borderColor: Colors.danger },
   lbKeep: { backgroundColor: Colors.accent, borderColor: Colors.accent },
-  lbBtnText: { fontSize: 13, fontWeight: '600', color: '#ddd', lineHeight: 18 },
+  // A fixed width: the word sits in the middle ("Remove" is a little longer
+  // than "Delete", so it uses some of the side space).
+  lbFixed: { paddingHorizontal: 0 },
+  measure: { position: 'absolute', opacity: 0, left: 0, top: 0 },
+  lbBtnText: { fontSize: 13, fontWeight: '500', color: '#888', lineHeight: 18 },
   dim: { opacity: 0.4 },
   panelLayer: { ...StyleSheet.absoluteFillObject, zIndex: 280, justifyContent: 'flex-end' },
   panelBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.4)' },

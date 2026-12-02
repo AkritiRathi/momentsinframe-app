@@ -139,6 +139,12 @@ function isAlreadyUploaded(index: UploadedIndex, filename: string, modifiedAt: u
 }
 // Plan C: a row counts as "on screen" as soon as any of it shows.
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 1, minimumViewTime: 100 };
+// ⭐ THE SIMPLE REFRESH (2026-12-02, the user: "Make it 3 minutes"): coming back
+// to the Event screen after being away MORE than this reloads it. Measured as
+// a count of milliseconds (Date.now()), never by date or time of day, so
+// passing midnight makes no difference (the user: "the date might change
+// within those 3 minutes").
+const REFRESH_AFTER_AWAY_MS = 3 * 60 * 1000;
 
 type Photo = {
   id: string;
@@ -1187,6 +1193,37 @@ export default function EventScreen() {
   const [downloadingPhoto, setDownloadingPhoto] = useState(false);
   const [sharingPhoto, setSharingPhoto] = useState(false);
 
+  // ⭐ THE SIMPLE REFRESH (2026-12-02; approved 2026-12-01 "Yes to all", 3
+  // minutes 2026-12-02). awaySinceRef = when the Event screen was left (the app
+  // went to the background, or another screen of the app was opened); on the
+  // way back, more than REFRESH_AFTER_AWAY_MS away → the normal reload (the
+  // loading circle, then the list from the top). Never while something is in
+  // use (the list below): that return is simply skipped — the next one counts.
+  // ⛔ No drag-to-select or gesture code changes (protected item 5).
+  const awaySinceRef = useRef<number | null>(null);
+  const eventFocusedRef = useRef(false);
+  const refreshBlockedRef = useRef(false);
+  refreshBlockedRef.current = loading || refreshing || lightboxVisible || selectMode || deleteMode
+    || bgUploading || preparingUpload || preparingUploadRef.current || deletingPhoto || deletingBulk
+    || downloadingBulk || downloadingPhoto || sharingPhoto || zipBytes !== null
+    || isAlertVisible || reportOpen || reviewOpen || menuVisible || mySettingsVisible || notificationsVisible
+    || skippedViewerVisible || duplicateViewerVisible || failedViewerVisible
+    || showDatePickerModal || showPhotoSelectModal;
+  // true = the reload was started.
+  function refreshIfAwayLong(): boolean {
+    const since = awaySinceRef.current;
+    awaySinceRef.current = null;
+    if (since === null) return false;
+    const gap = Date.now() - since;
+    // A clock set back while away gives a gap below 0: counted as long enough.
+    if (gap >= 0 && gap <= REFRESH_AFTER_AWAY_MS) return false;
+    // The snapshot from the last draw, plus the live upload-prep flag (the
+    // photo picker or camera may have just closed — the review, 2026-12-02).
+    if (refreshBlockedRef.current || preparingUploadRef.current) return false;
+    loadPhotos(false, true);
+    return true;
+  }
+
   const lightboxPhotosRef = useRef<Photo[]>([]);
 
   // ⭐ The lightbox's swipe / zoom / swipe-down gestures moved to the ONE shared
@@ -1221,8 +1258,15 @@ export default function EventScreen() {
     });
 
     const appStateSub = AppState.addEventListener('change', state => {
+      // A real trip to the background only ('inactive' alone is a system
+      // pop-up, a permission page, the control centre). The first time counts:
+      // left for another screen of the app earlier keeps that earlier time.
+      if (state === 'background' && awaySinceRef.current === null) awaySinceRef.current = Date.now();
       if (state === 'active') {
         refreshNotifications(userMobileRef.current);
+        // Only while the Event screen is in front; otherwise its 'screen in
+        // view' step below decides when it is opened again.
+        if (eventFocusedRef.current && refreshIfAwayLong()) return;
         reloadIfRoleChanged();
       }
     });
@@ -1241,8 +1285,14 @@ export default function EventScreen() {
         setOtherPhotos(prev => prev.filter(p => !gone.has(p.id)));
         setSelected(prev => new Set([...prev].filter(id => !gone.has(id))));
       }
+      eventFocusedRef.current = true;
       // Back from the Recycle bin after a Restore: show the photos again.
-      if (hasInitiallyLoadedRef.current && consumeGalleryRestored(slug)) loadPhotos(true);
+      const restored = hasInitiallyLoadedRef.current && consumeGalleryRestored(slug);
+      if (restored) { awaySinceRef.current = null; loadPhotos(true); }
+      // ⭐ The simple refresh (2026-12-02): back after more than 3 minutes on
+      // another screen (or in another app) → the normal reload. It already reads
+      // the settings and the role, so the light read below is then skipped.
+      const refreshedNow = !restored && hasInitiallyLoadedRef.current && refreshIfAwayLong();
       if (!hasInitiallyLoadedRef.current) {
         hasInitiallyLoadedRef.current = true;
         saveTimer = setTimeout(async () => {
@@ -1270,7 +1320,7 @@ export default function EventScreen() {
         });
       }
       const mobileAtCallTime = userMobileRef.current;
-      getEventPhotos(slug, params.adminPhone || undefined, mobileAtCallTime ?? undefined).then(data => {
+      if (!refreshedNow) getEventPhotos(slug, params.adminPhone || undefined, mobileAtCallTime ?? undefined).then(data => {
         if (data?.event) {
           if (typeof data.event.view_only === 'boolean') setViewOnly(data.event.view_only);
           if (typeof data.event.allow_guest_delete === 'boolean') setAllowGuestDelete(data.event.allow_guest_delete);
@@ -1286,7 +1336,12 @@ export default function EventScreen() {
           }
         }
       });
-      return () => { clearTimeout(saveTimer); };
+      return () => {
+        clearTimeout(saveTimer);
+        // Another screen of the app opened over Event: the away time starts.
+        eventFocusedRef.current = false;
+        if (awaySinceRef.current === null) awaySinceRef.current = Date.now();
+      };
     }, [])
   );
 
@@ -1335,22 +1390,44 @@ export default function EventScreen() {
     } catch { /* offline — the next refresh will catch it */ }
   }
 
-  async function loadPhotos(skipSave = false) {
+  // `quiet` (the simple refresh, 2026-12-02): if the list can't be read, the
+  // photos already shown stay and NO error pop-up appears.
+  async function loadPhotos(skipSave = false, quiet = false) {
     setLoading(true);
+    // ⭐ Every reload starts the list again at the top (the loading circle
+    // replaces it), so the scroll position drag-to-select reads must be 0 too
+    // (2026-12-01 "Yes to all", as exitSelectMode does). Without it a drag
+    // straight after a reload could tick photos further down.
+    scrollOffsetRef.current = 0;
+    // The floating section heading and the "scroll to top" button belong to the
+    // old place in the list: back to the top, they go (the review, 2026-12-02).
+    setShowScrollTop(false);
+    setStickySection(null);
+    stickySectionRef.current = null;
     // (The first time, opening the screen already reads the marks.)
     if (listLoadedRef.current) void reloadReportMarks();
     listLoadedRef.current = true;
-    setUploadSummary(null);
-    setNewlyUploadedIds(new Set());
-    setNewPhotoIds(new Set());
+    // `quiet`: the New marks, the upload line and 'last visited' change only
+    // once the list has really arrived — a refresh that fails offline must not
+    // lose photos' New marks (the review, 2026-12-02).
+    const clearMarks = () => {
+      setUploadSummary(null);
+      setNewlyUploadedIds(new Set());
+      setNewPhotoIds(new Set());
+    };
+    if (!quiet) clearMarks();
     const visitedAt = new Date().toISOString();
     const lastVisitedAt = await getLastVisitedAt(slug);
-    if (!skipSave) await saveLastVisitedAt(slug, visitedAt);
+    if (!skipSave && !quiet) await saveLastVisitedAt(slug, visitedAt);
     async function attempt() {
       perfView.open('ev'); // ⏱ PERF
       const data = await getEventPhotos(slug, params.adminPhone || undefined, userMobileRef.current ?? undefined);
       perfView.listLoaded(); // ⏱ PERF
       if (data.error) { setLoading(false); showAlert('Error', data.error); return; }
+      if (quiet) {
+        clearMarks();
+        if (!skipSave) await saveLastVisitedAt(slug, visitedAt);
+      }
       const main: Photo[] = data.photos ?? [];
       const other: Photo[] = data.otherPhotos ?? [];
       setPhotos(main);
@@ -1400,7 +1477,9 @@ export default function EventScreen() {
         await attempt();
       } catch (e2) {
         console.warn('[loadPhotos] second attempt failed:', e2);
-        showAlert('Error', 'Could not load photos. Check your connection.');
+        // The simple refresh: no connection → the photos shown stay, no pop-up.
+        // (A message from the server — removed, expired — still shows, above.)
+        if (!quiet) showAlert('Error', 'Could not load photos. Check your connection.');
         setLoading(false);
       }
     }

@@ -313,6 +313,10 @@ export default function GuestUploadsScreen() {
 
   async function fetchPhotos(): Promise<number> {
     setLoading(true);
+    // ⭐ The loading circle replaces the list, so it comes back at the top: the
+    // scroll position drag-to-select reads must be 0 too (2026-12-01 "Yes to
+    // all": e.g. after deleting several photos).
+    scrollOffsetRef.current = 0;
     setError(null);
     try {
       perfView.open('gu'); // ⏱ PERF

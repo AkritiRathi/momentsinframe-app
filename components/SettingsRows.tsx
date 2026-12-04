@@ -107,7 +107,10 @@ export function SwitchRow({
       <View style={rowStyles.switchTop}>
         <View style={rowStyles.switchInfo}>
           <TouchableOpacity onPress={onInfoPress} activeOpacity={0.7} disabled={!onInfoPress}>
-            <Text style={rowStyles.rowText}>{label}{hasInfo ? <Text style={rowStyles.infoIcon}> ⓘ</Text> : null}</Text>
+            <View style={rowStyles.nameLine}>
+              <Text style={[rowStyles.rowText, rowStyles.nameText]}>{label}</Text>
+              {hasInfo ? <Text style={rowStyles.infoSup}>ⓘ</Text> : null}
+            </View>
           </TouchableOpacity>
           {infoOpen && infoNode ? infoNode : infoOpen && info ? <InfoLine text={info} /> : null}
           {status ? <Text style={rowStyles.status}>{status}</Text> : null}
@@ -150,7 +153,10 @@ export function CardFooterSwitch({ label, status, info, infoOpen, onInfoPress, v
     <View style={rowStyles.footerRow}>
       <View style={rowStyles.switchInfo}>
         <TouchableOpacity onPress={onInfoPress} activeOpacity={0.7} disabled={!onInfoPress}>
-          <Text style={rowStyles.footerText}>{label}{info ? <Text style={rowStyles.infoIcon}> ⓘ</Text> : null}</Text>
+          <View style={rowStyles.nameLine}>
+            <Text style={[rowStyles.footerText, rowStyles.nameText]}>{label}</Text>
+            {info ? <Text style={rowStyles.infoSup}>ⓘ</Text> : null}
+          </View>
         </TouchableOpacity>
         {infoOpen && info ? <InfoLine text={info} /> : null}
         {status ? <Text style={rowStyles.status}>{status}</Text> : null}
@@ -214,6 +220,12 @@ export const rowStyles = StyleSheet.create({
   switchTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   switchInfo: { flex: 1, marginRight: 12 },
   infoIcon: { fontSize: 13, fontWeight: '400', color: Colors.textMuted },
+  // 2026-12-05 (the user: "in superscript as the \"th\" is after the 5th" → "Yes"):
+  // the ⓘ sits small and raised at the top right of the name, also when
+  // a long name runs onto two lines.
+  nameLine: { flexDirection: 'row', alignItems: 'flex-start' },
+  nameText: { flexShrink: 1 },
+  infoSup: { fontSize: 10, lineHeight: 12, fontWeight: '400', color: Colors.textMuted, marginLeft: 2, marginTop: -1 },
   infoText: { fontSize: 13, color: '#BBB', lineHeight: 19, marginTop: 6, marginBottom: 4, textAlign: 'justify' },
   infoLead: { fontWeight: '700', color: Colors.accent },
   status: { fontSize: 12, color: Colors.textMuted, marginTop: 2 },

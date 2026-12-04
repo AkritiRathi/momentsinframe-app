@@ -870,7 +870,7 @@ export default function EventDetailScreen() {
           <Text style={styles.pageTitle}>Event Settings</Text>
         </View>
         {/* 2026-12-05 (the user: "Yes"): more room under the name here only. */}
-        <Text style={[styles.eventName, { marginBottom: 16 }]}>{params.name}</Text>
+        <Text style={[styles.eventName, { marginBottom: 24 }]}>{params.name}</Text>
         {/* ⭐ Photographer's photos (2026-11-11, the user): chosen when the event
             was created, shown here locked (never changed). In such an event,
             "Show all photos to everyone" sits under it like Allowed Guests

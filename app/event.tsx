@@ -7,6 +7,7 @@ import { NavRow, ExpandRow, SubRow, SettingsHeader, SETTINGS_PAGE_MARGIN, rowSty
 import PhotoActionRow from '../components/PhotoActionRow';
 import { FlashList } from '@shopify/flash-list';
 import { Image as ExpoImage } from 'expo-image';
+import LogoScreen, { useLogoCover } from '../components/LogoScreen';
 const MediaStore = Platform.OS === 'android' ? require('media-store').default : null;
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -971,6 +972,9 @@ export default function EventScreen() {
 
   // Lightbox
   const [lightboxVisible, setLightboxVisible] = useState(false);
+  // iPhone only: the logo over this screen while the full-screen photo closes
+  // on the way to Reported Photos (components/LogoScreen.tsx).
+  const [logoCover, showLogoCover] = useLogoCover();
   // Mirrors lightboxVisible for code that reads it AFTER an await. The state a
   // function captured when it started is always "open", so it can never notice
   // the lightbox closing underneath it. See handleSharePhoto.
@@ -1130,9 +1134,8 @@ export default function EventScreen() {
     slug,
     isOrganiser: userRole === 'organiser',
     showAlert,
-    getUri: id => photoUrls[id]?.displayUrl ?? photoUrls[id]?.url ?? null,
-    requestUrls,
     reloadMarks: reloadReportMarks,
+    onOpenReported: openReportedPhotos,
   });
   const { buttonFor: reportButton, reportOverlay, reportOpen, backReport } = useReportPhoto({
     slug,
@@ -1145,10 +1148,14 @@ export default function EventScreen() {
   });
   // Every page it can be opened from closes first, so nothing covers the new one.
   function openReportedPhotos(photoId?: string | null) {
+    // 2026-12-04 (the user: "Yes to all"): Reported Photos is opened FIRST and the
+    // full-screen photo closed after, so its fade shows the logo screen there,
+    // not this screen for a moment.
+    if (lightboxVisibleRef.current) showLogoCover(); // current value: Delete calls this after a wait
+    router.push({ pathname: '/reported-photos', params: { slug, ...(photoId ? { photoId } : {}) } });
     setLightboxVisible(false);
     setMySettingsVisible(false);
     setNotificationsVisible(false);
-    router.push({ pathname: '/reported-photos', params: { slug, ...(photoId ? { photoId } : {}) } });
   }
   // Android's back button closes only what is on top (S11).
   // An error on top of the report pop-up (its note is kept): back must not close
@@ -4006,6 +4013,7 @@ export default function EventScreen() {
 
       {!lightboxVisible && reviewOverlay}
       {alertOverlay}
+      {logoCover && <LogoScreen />}
 
       {/* ⭐ MY SETTINGS page (2026-11-10, the user's layout and order): Photo
           order → Reported Photos (when built, always shown) → Find My Photos

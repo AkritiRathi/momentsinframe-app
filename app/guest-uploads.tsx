@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image as ExpoImage } from 'expo-image';
+import LogoScreen, { useLogoCover } from '../components/LogoScreen';
 import { FlashList, FlashListRef } from '@shopify/flash-list';
 import {
   Gesture, GestureDetector, GestureHandlerRootView,
@@ -169,6 +170,9 @@ export default function GuestUploadsScreen() {
   const [mode, setMode] = useState<'normal' | 'delete' | 'download'>('normal');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [lightboxVisible, setLightboxVisible] = useState(false);
+  // iPhone only: the logo over this screen while the full-screen photo closes
+  // on the way to Reported Photos (components/LogoScreen.tsx).
+  const [logoCover, showLogoCover] = useLogoCover();
   // Mirrors lightboxVisible for code that reads it AFTER an await — the state a
   // function captured when it started is always "open". See
   // handleLightboxShare, and the fuller note in event.tsx.
@@ -252,9 +256,8 @@ export default function GuestUploadsScreen() {
     slug: eventSlug,
     isOrganiser: (reportRole ?? viewerRole) === 'organiser',
     showAlert,
-    getUri: id => photoUrls[id]?.displayUrl ?? photoUrls[id]?.thumbUrl ?? null,
-    requestUrls,
     reloadMarks: reloadReportMarks,
+    onOpenReported: openReportedPhotos,
   });
   const { buttonFor: reportButton, reportOverlay, reportOpen, backReport } = useReportPhoto({
     slug: eventSlug,
@@ -263,11 +266,17 @@ export default function GuestUploadsScreen() {
     showAlert,
     onReported: noteReported,
     onRefused: reloadReportMarks,
-    onOpenReported: photoId => {
-      setLightboxVisible(false); // so nothing covers the new page
-      router.push({ pathname: '/reported-photos', params: { slug: eventSlug, photoId } });
-    },
+    onOpenReported: openReportedPhotos,
   });
+  // Report and Delete open Reported Photos the same way (2026-12-04).
+  function openReportedPhotos(photoId?: string | null) {
+    // 2026-12-04 (the user: "Yes to all"): Reported Photos is opened FIRST and the
+    // full-screen photo closed after, so its fade shows the logo screen there,
+    // not this screen for a moment.
+    if (lightboxVisibleRef.current) showLogoCover(); // current value: Delete calls this after a wait
+    router.push({ pathname: '/reported-photos', params: { slug: eventSlug, ...(photoId ? { photoId } : {}) } });
+    setLightboxVisible(false); // so nothing covers the new page
+  }
   // Android's back button closes only what is on top (S11).
   // An error on top of the report pop-up (its note is kept): back must not close
   // the pop-up hidden under it. Inside the full-screen photo the phone asks only
@@ -1297,6 +1306,7 @@ export default function GuestUploadsScreen() {
 
         {!lightboxVisible && reviewOverlay}
         {alertOverlay}
+        {logoCover && <LogoScreen />}
       </GestureHandlerRootView>
 
       {/* Full-screen photo — the ONE shared piece (components/PhotoLightbox.tsx,

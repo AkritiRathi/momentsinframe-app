@@ -7,6 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/colors';
 import { REPORT_TEXT, reportedByText } from '../lib/reports';
 
+// ⏸ UNUSED SINCE 2026-12-04 (the user: "Yes to all"): reported photos are
+// decided only in Reported Photos now (lib/useDeletePhotos.tsx). Kept for the
+// pre-launch tidy-up — marked first, deleted later with the user's yes.
 // ⭐ THE REPORTED VIEWER (2026-11-30, the user's yes; R9, S6): opens before an
 // Organiser's delete that includes photos waiting for their decision. One at a
 // time: the photo, how many reported it, their notes (no names), Delete or

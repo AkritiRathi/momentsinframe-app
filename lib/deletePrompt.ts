@@ -40,12 +40,16 @@ export type DeleteRequest = {
   keptInReview?: number;
   /** After every answer, also a refusal: what is on screen may be old. */
   afterAnswer?: () => void;
+  /** 2026-12-04: a button on the "not deleted" message (Open Reported Photos). */
+  notDeletedButton?: AlertButton;
 };
 
 export function askAndDeletePhotos(opts: DeleteRequest): void {
-  const { slug, photoIds, showAlert, onDeleted, setBusy, reviewed, keptInReview = 0, afterAnswer } = opts;
+  const { slug, photoIds, showAlert, onDeleted, setBusy, reviewed, keptInReview = 0, afterAnswer, notDeletedButton } = opts;
   // S11: Android's back button closes the question that follows the Reported
   // viewer (= Cancel). Every other time it works as before.
+  // [2026-12-04: the viewer is no longer used, so `reviewed` is never sent
+  // and this is always the ordinary question.]
   const ask = (title: string, message: string, buttons: AlertButton[]) =>
     showAlert(title, message, buttons, undefined, undefined, undefined, reviewed !== undefined);
   if (photoIds.length === 0) return;
@@ -61,7 +65,10 @@ export function askAndDeletePhotos(opts: DeleteRequest): void {
       const skipped = result?.skipped ?? [];
       await onDeleted(recycle ? 'recycle' : 'permanent', skipped);
       const notDeleted = keptInReview + skipped.length;
-      if (notDeleted > 0) showAlert(...notDeletedText(notDeleted));
+      if (notDeleted > 0) {
+        if (notDeletedButton) showAlert(...notDeletedText(notDeleted), [notDeletedButton, { text: 'OK', style: 'cancel' }]);
+        else showAlert(...notDeletedText(notDeleted));
+      }
     } catch {
       showAlert('Something went wrong', 'Please try again.');
     } finally {

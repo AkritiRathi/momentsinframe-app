@@ -77,6 +77,19 @@ export default function DashboardScreen() {
     }
   }, [organiserPhone, organiserPassword]);
 
+  // 2026-12-04 (the user: "Yes to all"): coming back from Manage Event
+  // (Extend expiry, settings) reloads the list quietly, so a change shows at
+  // once. The first open is loaded by the effect below; this runs only after
+  // it finished, and never because `load` changed (that loaded twice).
+  const firstLoadDone = useRef(false);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useFocusEffect(
+    useCallback(() => {
+      if (firstLoadDone.current) void loadRef.current();
+    }, [])
+  );
+
   useEffect(() => {
     (async () => {
       const profile = await getUserProfile();
@@ -87,6 +100,7 @@ export default function DashboardScreen() {
         await load(profile.mobile, pw);
       }
       setLoading(false);
+      firstLoadDone.current = true;
     })();
   }, []);
 

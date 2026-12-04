@@ -11,12 +11,13 @@ import { Colors } from '../constants/colors';
 import { SettingsHeader, SETTINGS_PAGE_MARGIN } from '../components/SettingsRows';
 import NotePopup from '../components/NotePopup';
 import PhotoLightbox from '../components/PhotoLightbox';
+import LogoScreen from '../components/LogoScreen';
 import { useAlert } from '../lib/useAlert';
 import {
   decideReport, getReportedPhotos, withdrawReport,
   MyReport, MyReportedPhoto, OrganiserReport, ReportedPhotosData,
 } from '../lib/api';
-import { oneNoteForAll, reportedByText, reportedPhotosIntro, REPORT_TEXT, STATUS_TEXT } from '../lib/reports';
+import { oneNoteForAll, reportedByText, reportedPhotosIntro, REPORT_TEXT, STATUS_TEXT, STATUS_SHORT } from '../lib/reports';
 import { notePhotoRemoved } from '../lib/galleryRefresh';
 
 // ⭐ REPORTED PHOTOS (2026-11-30, the user's yes; memory project_report_a_photo).
@@ -140,6 +141,19 @@ export default function ReportedPhotosScreen() {
   const [asking, setAsking] = useState<null | { what: 'keep' | 'remove'; photoId: string }>(null);
   // The photo open full screen (its item key), and the details panel on it.
   const [viewerKey, setViewerKey] = useState<string | null>(null);
+  // ⭐ 2026-12-04 (the user: "Yes to all"): opened for ONE photo, the page shows
+  // the app's logo screen (the loading picture) until that photo is open, never
+  // the list first. The list shows once it is closed, or if it is not found.
+  const [landing, setLanding] = useState(!!params.photoId);
+  const mountedAt = useRef(Date.now());
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openedRef = useRef(false);
+  const onScreenRef = useRef(false);
+  useEffect(() => () => { if (openTimer.current) clearTimeout(openTimer.current); }, []);
+  useEffect(() => {
+    if (viewerKey !== null) openedRef.current = true;
+    else if (openedRef.current) setLanding(false);
+  }, [viewerKey]);
   const [panelOpen, setPanelOpen] = useState(false);
   // The Event screen's Delete button width, measured, given to Remove and
   // Keep (0 = not measured yet).
@@ -276,7 +290,29 @@ export default function ReportedPhotosScreen() {
     if (shownRef.current || !params.photoId || !data) return;
     shownRef.current = true;
     const found = allItems.find(i => i.photoId === params.photoId);
-    if (found) setViewerKey(found.key);
+    if (!found) { setLanding(false); return; }
+    // Not while the full-screen photo of the screen before may still be
+    // closing: an iPhone shows only one at a time.
+    const wait = Math.max(0, 400 - (Date.now() - mountedAt.current));
+    openTimer.current = setTimeout(() => {
+      setViewerKey(found.key);
+      // Safety: if the phone did not show it (the closing one was still in
+      // the way), the list shows and the photo is opened once more — the
+      // logo screen can never stay with no way out.
+      openTimer.current = setTimeout(() => {
+        if (onScreenRef.current) return;
+        setViewerKey(null);
+        openTimer.current = setTimeout(() => {
+          setViewerKey(found.key);
+          // Last limit: still not on screen → the list, no logo.
+          openTimer.current = setTimeout(() => {
+            if (onScreenRef.current) return;
+            setViewerKey(null);
+            setLanding(false);
+          }, 1500);
+        }, 150);
+      }, 1500);
+    }, wait);
   }, [data, allItems, params.photoId]);
 
   const tileSize = Math.floor((width - SETTINGS_PAGE_MARGIN * 2 - TILE_GAP) / 2);
@@ -363,16 +399,16 @@ export default function ReportedPhotosScreen() {
     switch (current.src.kind) {
       case 'organiser': {
         const p = current.src.photo;
-        const label = p.status === 'waiting' ? reportedByText(p.count) : STATUS_TEXT[p.status];
+        const label = p.status === 'waiting' ? reportedByText(p.count) : STATUS_SHORT[p.status];
         return { label: `${label} ›`, greyed: false, onPress: open };
       }
       case 'mine': {
         const r = current.src.report;
         const details = !!r.note || !!r.organiserNote;
-        return { label: STATUS_TEXT[r.status] + (details ? ' ›' : ''), greyed: false, onPress: details ? open : undefined };
+        return { label: STATUS_SHORT[r.status] + (details ? ' ›' : ''), greyed: false, onPress: details ? open : undefined };
       }
       case 'uploaded':
-        return { label: STATUS_TEXT[current.src.photo.status], greyed: false };
+        return { label: STATUS_SHORT[current.src.photo.status], greyed: false };
     }
   }
 
@@ -455,6 +491,7 @@ export default function ReportedPhotosScreen() {
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       <Stack.Screen options={{ headerShown: false }} />
+      {landing && !problem && <LogoScreen />}
       <View style={styles.header}>
         <SettingsHeader title="Reported Photos" onBack={() => (router.canGoBack() ? router.back() : router.replace('/(auth)/home'))} />
       </View>
@@ -484,6 +521,7 @@ export default function ReportedPhotosScreen() {
       <PhotoLightbox
         visible={viewerOpen}
         onClose={closeViewer}
+        onShow={() => { onScreenRef.current = true; }}
         items={allItems}
         index={Math.max(viewerIndex, 0)}
         onIndexChange={i => { const it = allItems[i]; if (it) { setPanelOpen(false); setViewerKey(it.key); } }}

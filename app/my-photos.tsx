@@ -4,6 +4,7 @@ import {
   ActivityIndicator, Dimensions, Platform, Modal, Image,
 } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
+import LogoScreen, { useLogoCover } from '../components/LogoScreen';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
@@ -182,6 +183,9 @@ export default function MyPhotosScreen() {
     }
   }, [downloadingBulk, mode]);
   const [lightboxVisible, setLightboxVisible] = useState(false);
+  // iPhone only: the logo over this screen while the full-screen photo closes
+  // on the way to Reported Photos (components/LogoScreen.tsx).
+  const [logoCover, showLogoCover] = useLogoCover();
   // Mirrors lightboxVisible for code that reads it AFTER an await — the state a
   // function captured when it started is always "open". See
   // handleLightboxShare, and the fuller note in event.tsx.
@@ -233,8 +237,12 @@ export default function MyPhotosScreen() {
     onReported: noteReported,
     onRefused: reloadReportMarks,
     onOpenReported: photoId => {
-      setLightboxVisible(false); // so nothing covers the new page
+      // 2026-12-04 (the user: "Yes to all"): Reported Photos is opened FIRST and the
+      // full-screen photo closed after, so its fade shows the logo screen there,
+      // not this screen for a moment.
+      if (lightboxVisibleRef.current) showLogoCover(); // current value: Delete calls this after a wait
       router.push({ pathname: '/reported-photos', params: { slug, photoId } });
+      setLightboxVisible(false); // so nothing covers the new page
     },
   });
   // Android's back button closes only what is on top (S11).
@@ -1385,6 +1393,7 @@ export default function MyPhotosScreen() {
       )}
 
       {alertOverlay}
+      {logoCover && <LogoScreen />}
     </SafeAreaView>
   );
 }

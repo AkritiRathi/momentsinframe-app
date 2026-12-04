@@ -84,6 +84,14 @@ export const STATUS_TEXT: Record<ReportStatus, string> = {
   kept: 'Kept by the Organiser',
 };
 
+/** 2026-12-04 (the user: "Yes to all"): the full-screen photo's bottom-right
+ *  button only — the long words went onto 2 lines. Tiles + details keep STATUS_TEXT. */
+export const STATUS_SHORT: Record<ReportStatus, string> = {
+  waiting: 'Waiting',
+  removed: 'Removed',
+  kept: 'Kept',
+};
+
 export const REPORT_TEXT = {
   mark: 'Reported',                                                                    // M1, T7
   report: 'Report',
@@ -129,6 +137,7 @@ export function oneNoteForAll(reports: { organiserNote: string | null }[]): stri
  * After the Reported viewer: what is still deleted, which of those are
  * reported photos the Organiser chose to delete, and how many are kept.
  */
+/** ⏸ UNUSED SINCE 2026-12-04 (only the old Reported viewer used it) — pre-launch tidy-up. */
 export function afterReview(
   photoIds: string[],
   choices: Record<string, 'delete' | 'keep'>,

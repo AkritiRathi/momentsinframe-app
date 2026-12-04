@@ -57,6 +57,8 @@ type Props<T> = {
   covered?: boolean;
   /** Android's back button. Omit = close, as before. */
   onBack?: () => void;
+  /** 2026-12-04: the photo is really on screen (Reported Photos uses it). Optional. */
+  onShow?: () => void;
   /** A screen's own bottom area instead of `caption` (the Recycle bin). */
   footer?: ReactNode;
   /** Drawn last, inside the Modal (alerts, permission prompts) so they are not hidden behind it. */
@@ -77,7 +79,7 @@ export default function PhotoLightbox<T>(p: Props<T>) {
     </TouchableOpacity>
   );
   return (
-    <Modal visible={p.visible} animationType="fade" onRequestClose={p.onBack ?? p.onClose}>
+    <Modal visible={p.visible} animationType="fade" onRequestClose={p.onBack ?? p.onClose} onShow={p.onShow}>
       <GestureHandlerRootView style={styles.inner}>
         <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
           <Text style={styles.counter}>{p.items.length > 0 ? `${Math.min(p.index, p.items.length - 1) + 1} / ${p.items.length}` : ''}</Text>

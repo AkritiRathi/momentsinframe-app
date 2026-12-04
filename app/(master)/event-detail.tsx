@@ -11,8 +11,7 @@ import { getOrganiserPassword } from '../../lib/auth';
 import { getUserProfile } from '../../lib/storage';
 import { showPermissionDeniedAlert, shouldShowDeniedAlert } from '../../lib/priming';
 import { useAppPermission } from '../../lib/permissions';
-import { extendEvent, deleteEvent, listCoadmins, addCoadmin, removeCoadmin, updateEventSettings, listAllowedGuests, addAllowedGuests, removeAllowedGuest, listJoinedGuestsForUser, setGuestBlocked, getFindMyPhotosStatus, getReportedCount, FindMyPhotosStatus } from '../../lib/api';
-import { API_BASE_URL } from '../../constants/config';
+import { organiserLogin, extendEvent, deleteEvent, listCoadmins, addCoadmin, removeCoadmin, updateEventSettings, listAllowedGuests, addAllowedGuests, removeAllowedGuest, listJoinedGuestsForUser, setGuestBlocked, getFindMyPhotosStatus, getReportedCount, FindMyPhotosStatus } from '../../lib/api';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
@@ -578,13 +577,10 @@ export default function EventDetailScreen() {
     setDeletePasswordLoading(true);
     setDeletePasswordError(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/native/organiser/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: profile.mobile, password: deletePassword.trim() }),
-      });
-      const data = await res.json();
-      if (!data.success) { setDeletePasswordError('Incorrect password.'); return; }
+      // 2026-12-04: through lib/api, so it carries this phone's sign-in (the server
+      // now checks the password only from a phone signed in with that number).
+      const data = await organiserLogin(profile.mobile, deletePassword.trim());
+      if (!data.success) { setDeletePasswordError(data.error || 'Incorrect password.'); return; }
       setDeleteStep('confirm');
     } catch { setDeletePasswordError('Could not verify. Try again.'); }
     finally { setDeletePasswordLoading(false); }

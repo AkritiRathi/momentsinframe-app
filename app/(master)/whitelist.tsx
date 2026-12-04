@@ -7,11 +7,10 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { getOrganiserPassword } from '../../lib/auth';
 import { getUserProfile } from '../../lib/storage';
-import { listWhitelist, addToWhitelist, removeFromWhitelist } from '../../lib/api';
+import { listWhitelist, addToWhitelist, removeFromWhitelist, organiserLogin } from '../../lib/api';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
-import { API_BASE_URL } from '../../constants/config';
 
 const MASTER_PHONE = '8826388888';
 
@@ -92,13 +91,10 @@ export default function WhitelistScreen() {
     setDeletePasswordLoading(true);
     setDeletePasswordError('');
     try {
-      const res = await fetch(`${API_BASE_URL}/api/native/organiser/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: organiserPhone, password: deletePassword }),
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) {
+      // 2026-12-04: through lib/api, so it carries this phone's sign-in (the server
+      // now checks the password only from a phone signed in with that number).
+      const data = await organiserLogin(organiserPhone, deletePassword);
+      if (!data.success || data.error) {
         setDeletePasswordError(data.error || 'Incorrect password.');
       } else {
         setDeleteStep('confirm');

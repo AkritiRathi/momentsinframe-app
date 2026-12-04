@@ -180,7 +180,8 @@ export default function HomeScreen() {
     const result = await organiserLogin(profile.mobile, deletePassword);
     setDeletingAccount(false);
     if (!result.success) {
-      setDeletePasswordError('Incorrect password. Please try again.');
+      // 2026-12-04: only a wrong password says so; other refusals show the server's words.
+      setDeletePasswordError(!result.error || result.error === 'Incorrect password.' ? 'Incorrect password. Please try again.' : result.error);
       return;
     }
     setDeletePasswordVisible(false);

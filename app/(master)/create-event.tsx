@@ -8,11 +8,10 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { getOrganiserPassword } from '../../lib/auth';
 import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
-import { createEvent } from '../../lib/api';
+import { createEvent, organiserLogin } from '../../lib/api';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
-import { API_BASE_URL } from '../../constants/config';
 import { SwitchRow, BulletLines } from '../../components/SettingsRows';
 import { ALBUM_EVENT_NAME, ALBUM_EVENT_BULLETS_CREATE } from '../../constants/albumEvent';
 
@@ -76,13 +75,10 @@ export default function CreateEventScreen() {
     setVerifying(true);
     setPasswordError(null);
     try {
-      const res = await fetch(`${API_BASE_URL}/api/native/organiser/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: profile.mobile, password: password.trim() }),
-      });
-      const data = await res.json();
-      if (!data.success) { setPasswordError('Incorrect password.'); return; }
+      // 2026-12-04: through lib/api, so it carries this phone's sign-in (the server
+      // now checks the password only from a phone signed in with that number).
+      const data = await organiserLogin(profile.mobile, password.trim());
+      if (!data.success) { setPasswordError(data.error || 'Incorrect password.'); return; }
       setCreateStep('confirm');
     } catch { setPasswordError('Could not verify. Try again.'); }
     finally { setVerifying(false); }

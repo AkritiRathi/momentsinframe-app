@@ -90,7 +90,12 @@ export default function OrganiserLoginScreen() {
     try {
       const result = await organiserLogin(profile.mobile, password);
       if (result.error) {
-        showAlert('Incorrect password', 'The password you entered is incorrect.');
+        // 2026-12-04: a refusal that is not a wrong password ("This number is no
+        // longer an Organiser.", "This phone is not signed in with this
+        // Organiser's number.", "Please try again in a moment.") shows the
+        // server's own words instead of "incorrect password".
+        if (result.error === 'Incorrect password.') showAlert('Incorrect password', 'The password you entered is incorrect.');
+        else showAlert('Organiser', result.error);
         return;
       }
       await saveOrganiserSession(password);

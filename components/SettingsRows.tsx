@@ -77,6 +77,18 @@ export function SubRow({ label, onPress, mark = 'chevron' }: {
 
 // A setting with a switch (Event Settings). Same card, name font and colours
 // as the rows above. Tapping the name (with ⓘ) opens / closes the explanation.
+// 2026-12-05 (the user: "Yes"): a line that starts with "Turn on:" or
+// "Turn off:" shows those words in bold gold; the rest stays as it was.
+function InfoLine({ text }: { text: string }) {
+  const m = /^(Turn on:|Turn off:)\s*/.exec(text);
+  if (!m) return <Text style={rowStyles.infoText}>{text}</Text>;
+  return (
+    <Text style={rowStyles.infoText}>
+      <Text style={rowStyles.infoLead}>{m[1]}</Text> {text.slice(m[0].length)}
+    </Text>
+  );
+}
+
 export function SwitchRow({
   label, info, infoNode, infoOpen, onInfoPress, status, extra,
   value, onValueChange, disabled, busy, footer,
@@ -97,7 +109,7 @@ export function SwitchRow({
           <TouchableOpacity onPress={onInfoPress} activeOpacity={0.7} disabled={!onInfoPress}>
             <Text style={rowStyles.rowText}>{label}{hasInfo ? <Text style={rowStyles.infoIcon}> ⓘ</Text> : null}</Text>
           </TouchableOpacity>
-          {infoOpen && infoNode ? infoNode : infoOpen && info ? <Text style={rowStyles.infoText}>{info}</Text> : null}
+          {infoOpen && infoNode ? infoNode : infoOpen && info ? <InfoLine text={info} /> : null}
           {status ? <Text style={rowStyles.status}>{status}</Text> : null}
           {extra}
         </View>
@@ -129,13 +141,18 @@ export function CardFooterRow({ label, onPress }: { label: string; onPress: () =
 // A switch line inside a card's footer, under the same thin line as
 // CardFooterRow — "Show all photos to everyone" under "Photographer's photos"
 // (2026-11-11, the user: "like the Allowed Guests for Invite only event").
-export function CardFooterSwitch({ label, status, value, onValueChange, busy }: {
-  label: string; status?: string; value: boolean; onValueChange?: (v: boolean) => void; busy?: boolean;
+// 2026-12-05: like SwitchRow, tapping the name (ⓘ) can open one line (info).
+export function CardFooterSwitch({ label, status, info, infoOpen, onInfoPress, value, onValueChange, busy }: {
+  label: string; status?: string; info?: string; infoOpen?: boolean; onInfoPress?: () => void;
+  value: boolean; onValueChange?: (v: boolean) => void; busy?: boolean;
 }) {
   return (
     <View style={rowStyles.footerRow}>
       <View style={rowStyles.switchInfo}>
-        <Text style={rowStyles.footerText}>{label}</Text>
+        <TouchableOpacity onPress={onInfoPress} activeOpacity={0.7} disabled={!onInfoPress}>
+          <Text style={rowStyles.footerText}>{label}{info ? <Text style={rowStyles.infoIcon}> ⓘ</Text> : null}</Text>
+        </TouchableOpacity>
+        {infoOpen && info ? <InfoLine text={info} /> : null}
         {status ? <Text style={rowStyles.status}>{status}</Text> : null}
       </View>
       {busy
@@ -198,6 +215,7 @@ export const rowStyles = StyleSheet.create({
   switchInfo: { flex: 1, marginRight: 12 },
   infoIcon: { fontSize: 13, fontWeight: '400', color: Colors.textMuted },
   infoText: { fontSize: 13, color: '#BBB', lineHeight: 19, marginTop: 6, marginBottom: 4, textAlign: 'justify' },
+  infoLead: { fontWeight: '700', color: Colors.accent },
   status: { fontSize: 12, color: Colors.textMuted, marginTop: 2 },
   extraLine: { fontSize: 12, color: Colors.textMuted, marginTop: 4 },
   footerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 0.5, borderTopColor: '#333', marginTop: 12, paddingTop: 10 },

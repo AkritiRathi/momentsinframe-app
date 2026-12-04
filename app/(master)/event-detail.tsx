@@ -322,6 +322,24 @@ export default function EventDetailScreen() {
   // decision; 2026-10-20 → 2026-11-06 they were chosen at creation only).
   // Each asks first; nothing changes until the Organiser confirms.
   // The four explanations — wording approved by the user 2026-11-06 ("4. Yes").
+  // ⭐ 2026-12-05 (the user: "Its looking very untidy" … "Yes"): no line under
+  // the names any more; tapping a name shows what FLIPPING the switch would do
+  // — OFF: what turning it on does; ON: what turning it off does.
+  const SETTING_FLIP = {
+    deleteOn: 'Turn on: guests can delete the photos they uploaded themselves, never anyone else\'s.',
+    deleteOff: 'Turn off: guests can no longer delete their own uploaded photos. You and your Admins still can.',
+    deleteViewOnly: "While View only is on, guests can't delete anything.",
+    inviteOn: "Turn on: only people on your Allowed Guests list can open this event. New people can't join with the code unless you add them. You'll choose to keep everyone already in or start fresh.",
+    inviteOff: 'Turn off: anyone with the event code can join again. Your Allowed Guests list is kept.',
+    viewOn: "Turn on: guests can only view and download photos. They can't upload or delete. You and your Admins can still upload.",
+    viewOff: 'Turn off: guests can upload photos again.',
+    fmpOn: "Turn on: guests can take a selfie to find the photos they're in. All photos in this event are scanned for faces. Face data is kept until you delete the event. App only.",
+    fmpOff: 'Turn off: guests can no longer search with a selfie. Face data already made is kept until you delete the event.',
+    allOn: 'Turn on: everyone in this event sees all photos.',
+    allOff: "Turn off: each guest sees only the photos they're in.",
+  };
+  // [Was until 2026-12-05: one fixed explanation per switch + a status line
+  // always shown under the name. Kept below, unused, for reference.]
   const SETTING_INFO = {
     delete: "Guests can delete the photos they uploaded themselves, never anyone else's. You can delete any photo. Admins can delete guests' photos. While View only is on, guests can't delete anything.",
     invite: "Only people on your Allowed Guests list can open this event. New people can't join with the code unless you add them. When you turn it on, you choose to keep everyone already in or start fresh. Turn it off and anyone with the code can join again.",
@@ -851,7 +869,8 @@ export default function EventDetailScreen() {
           </TouchableOpacity>
           <Text style={styles.pageTitle}>Event Settings</Text>
         </View>
-        <Text style={styles.eventName}>{params.name}</Text>
+        {/* 2026-12-05 (the user: "Yes"): more room under the name here only. */}
+        <Text style={[styles.eventName, { marginBottom: 16 }]}>{params.name}</Text>
         {/* ⭐ Photographer's photos (2026-11-11, the user): chosen when the event
             was created, shown here locked (never changed). In such an event,
             "Show all photos to everyone" sits under it like Allowed Guests
@@ -872,7 +891,8 @@ export default function EventDetailScreen() {
           footer={photographersPhotos ? (
             <CardFooterSwitch
               label="Show all photos to everyone"
-              status={showAllPhotos ? 'Everyone in this event sees all photos.' : 'Each guest sees only the photos they are in.'}
+              info={showAllPhotos ? SETTING_FLIP.allOff : SETTING_FLIP.allOn}
+              infoOpen={openInfo === 'all'} onInfoPress={() => toggleInfo('all')}
               value={showAllPhotos}
               busy={settingsUpdating}
               onValueChange={handleToggleShowAll}
@@ -884,11 +904,13 @@ export default function EventDetailScreen() {
         {/* Photographer's photos event (2026-11-11, the user's "Yes"): guests
             cannot upload or delete there, so this switch and View only stay in
             place, greyed, with the reason (RULES D53). */}
-        <View style={photographersPhotos ? { opacity: 0.4 } : undefined} pointerEvents={photographersPhotos ? 'none' : 'auto'}>
+        {/* Greyed in a Complete event photos event; the name can still be
+            tapped to read why (the switch itself is disabled). */}
+        <View style={photographersPhotos ? { opacity: 0.4 } : undefined}>
         <SwitchRow
           label="Allow guests to delete photos"
-          info={SETTING_INFO.delete} infoOpen={openInfo === 'delete'} onInfoPress={() => toggleInfo('delete')}
-          status={photographersPhotos ? ALBUM_EVENT_NOT_USED : allowGuestDelete && !viewOnly ? 'Guests can delete their own uploaded photos' : 'Guests cannot delete photos'}
+          info={photographersPhotos ? ALBUM_EVENT_NOT_USED : viewOnly ? SETTING_FLIP.deleteViewOnly : allowGuestDelete ? SETTING_FLIP.deleteOff : SETTING_FLIP.deleteOn}
+          infoOpen={openInfo === 'delete'} onInfoPress={() => toggleInfo('delete')}
           busy={settingsUpdating}
           value={viewOnly || photographersPhotos ? false : allowGuestDelete}
           onValueChange={viewOnly || photographersPhotos ? undefined : handleToggleGuestDelete}
@@ -897,8 +919,8 @@ export default function EventDetailScreen() {
         </View>
         <SwitchRow
           label="Invite only event"
-          info={SETTING_INFO.invite} infoOpen={openInfo === 'invite'} onInfoPress={() => toggleInfo('invite')}
-          status={isClosed ? 'Only guests on the allowed list can join' : 'Anyone with the event code can join'}
+          info={isClosed ? SETTING_FLIP.inviteOff : SETTING_FLIP.inviteOn}
+          infoOpen={openInfo === 'invite'} onInfoPress={() => toggleInfo('invite')}
           busy={settingsUpdating}
           value={isClosed}
           onValueChange={handleToggleInviteOnly}
@@ -911,11 +933,11 @@ export default function EventDetailScreen() {
         {/* ⚠ The View only status line used to be STATIC — it read "Guests can
             only view and download photos" even when the setting was OFF.
             Fixed 2026-10-20. */}
-        <View style={photographersPhotos ? { opacity: 0.4 } : undefined} pointerEvents={photographersPhotos ? 'none' : 'auto'}>
+        <View style={photographersPhotos ? { opacity: 0.4 } : undefined}>
         <SwitchRow
           label="View only event"
-          info={SETTING_INFO.view} infoOpen={openInfo === 'view'} onInfoPress={() => toggleInfo('view')}
-          status={photographersPhotos ? ALBUM_EVENT_NOT_USED : viewOnly ? 'Guests can only view and download photos' : 'Guests can upload, view and download photos'}
+          info={photographersPhotos ? ALBUM_EVENT_NOT_USED : viewOnly ? SETTING_FLIP.viewOff : SETTING_FLIP.viewOn}
+          infoOpen={openInfo === 'view'} onInfoPress={() => toggleInfo('view')}
           busy={settingsUpdating}
           value={photographersPhotos ? false : viewOnly}
           onValueChange={photographersPhotos ? undefined : handleToggleViewOnly}
@@ -924,8 +946,8 @@ export default function EventDetailScreen() {
         </View>
         <SwitchRow
           label="Find My Photos"
-          info={SETTING_INFO.fmp} infoOpen={openInfo === 'fmp'} onInfoPress={() => toggleInfo('fmp')}
-          status={findMyPhotos ? 'Guests can find photos of themselves using a selfie' : 'Guests cannot find photos of themselves using a selfie'}
+          info={findMyPhotos ? SETTING_FLIP.fmpOff : SETTING_FLIP.fmpOn}
+          infoOpen={openInfo === 'fmp'} onInfoPress={() => toggleInfo('fmp')}
           extra={findMyPhotos && fmpStatus && fmpStatus.total > 0 ? (
             <>
               {fmpStatus.waiting > 0 && (

@@ -3751,6 +3751,13 @@ export default function EventScreen() {
             const existingThumbUrl = cur?.existingPhotoId
               ? photoUrls[cur.existingPhotoId]?.thumbUrl ?? photoUrls[cur.existingPhotoId]?.displayUrl
               : null;
+            // 2026-12-05 (the user: "Yes"): a gallery photo deleted since the upload
+            // never gets an address (the server skips deleted photos), so the box
+            // stayed empty. Gone from both lists → say so; otherwise a spinner
+            // until the picture arrives. Both centred in the box.
+            const existingGone = !!cur?.existingPhotoId && !loading
+              && !photos.some(p => p.id === cur.existingPhotoId)
+              && !otherPhotos.some(p => p.id === cur.existingPhotoId);
             return (
               <>
                 <View style={[styles.skippedHeader, { paddingTop: insets.top + 12 }]}>
@@ -3781,9 +3788,13 @@ export default function EventScreen() {
                     <View style={styles.dupBody}>
                       <Text style={styles.dupSectionLabel}>Already in gallery</Text>
                       <View style={styles.dupThumbCard}>
-                        {existingThumbUrl
+                        {/* Gone is checked FIRST: a picture loaded earlier in this
+                            app session must not show a photo deleted since. */}
+                        {existingGone
+                          ? <View style={styles.dupThumbPlaceholder}><Text style={styles.dupGoneText}>This photo is no longer in the gallery. It was deleted after your upload.</Text></View>
+                          : existingThumbUrl
                           ? <Image source={{ uri: existingThumbUrl }} style={styles.dupThumb} resizeMode="contain" />
-                          : <View style={styles.dupThumbPlaceholder} />
+                          : <View style={styles.dupThumbPlaceholder}><ActivityIndicator color={Colors.accent} /></View>
                         }
                       </View>
                       <Text style={styles.dupSectionLabel}>You uploaded</Text>
@@ -4647,7 +4658,8 @@ const styles = StyleSheet.create({
   dupSectionLabel: { fontSize: 12, fontWeight: '600', color: Colors.accent, textAlign: 'center' },
   dupThumbCard: { width: '100%', flex: 1, backgroundColor: '#111', borderRadius: 12, overflow: 'hidden' },
   dupThumb: { width: '100%', height: '100%' },
-  dupThumbPlaceholder: { width: '100%', height: '100%', backgroundColor: '#1a1a1a' },
+  dupThumbPlaceholder: { width: '100%', height: '100%', backgroundColor: '#1a1a1a', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  dupGoneText: { fontSize: 14, color: Colors.textMuted, textAlign: 'center', lineHeight: 20 },
   dupLabel: { fontSize: 13, color: Colors.textMuted, textAlign: 'center', marginBottom: 16, paddingHorizontal: 16 },
   // Upgrade viewer (single photo)
   dupBodyUpgrade: { flex: 1, padding: 12, gap: 10 },

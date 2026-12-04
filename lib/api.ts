@@ -165,6 +165,23 @@ export async function getOrganiserEventCount(phone: string): Promise<number | nu
   return typeof result?.count === 'number' ? result.count : null;
 }
 
+// ⭐ YOUR DETAILS (2026-12-05): change your own name. The server takes the
+// number from the sign-in; it updates the account, every event entry and the
+// name on every photo in one step. Answer: { success, firstName, lastName } or { error }.
+export async function changeUserName(firstName: string, lastName: string): Promise<{ success?: boolean; firstName?: string; lastName?: string; error?: string }> {
+  return post('/api/native/users/name', { firstName, lastName });
+}
+
+// This person's name as the ACCOUNT holds it (null = could not read).
+export async function getMyName(): Promise<{ firstName: string; lastName: string } | null> {
+  try {
+    const d = await get('/api/native/users/name');
+    return d?.firstName && d?.lastName ? { firstName: String(d.firstName), lastName: String(d.lastName) } : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function checkWhitelist(phone: string): Promise<{ whitelisted: boolean }> {
   return post('/api/native/whitelist/check', { phone });
 }

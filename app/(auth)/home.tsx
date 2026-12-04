@@ -8,14 +8,15 @@ import { useEffect, useCallback, useState, useRef } from 'react';
 import * as Updates from 'expo-updates';
 import * as Application from 'expo-application';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getUserProfile, clearUserProfile, UserProfile, getSessionExpiry } from '../../lib/storage';
+import { getUserProfile, clearUserProfile, UserProfile, getSessionExpiry, saveUserProfile } from '../../lib/storage';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
 import * as Linking from 'expo-linking';
 import { PRIVACY_URL, TERMS_URL } from '../../constants/config';
-import { checkWhitelist, checkUserStatus, deleteAccount, organiserLogin, logoutUser, getOrganiserEventCount } from '../../lib/api';
+import { checkWhitelist, checkUserStatus, deleteAccount, organiserLogin, logoutUser, getOrganiserEventCount, getMyName } from '../../lib/api';
 import { NavRow, ExpandRow, SubRow } from '../../components/SettingsRows';
+import YourDetailsPage from '../../components/YourDetailsPage';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -53,9 +54,10 @@ export default function HomeScreen() {
         // Show name immediately from local storage, then verify in background
         setProfile(p);
 
-        const [status, whitelistResult] = await Promise.all([
+        const [status, whitelistResult, accountName] = await Promise.all([
           checkUserStatus(p.mobile).catch(() => ({ active: true })),
           checkWhitelist(p.mobile).catch(() => ({ whitelisted: false })),
+          getMyName().catch(() => null),
         ]);
 
         // ⛔ Only a clear "not active" signs out; an answer without it does not.
@@ -66,6 +68,15 @@ export default function HomeScreen() {
         }
 
         setIsWhitelisted(whitelistResult.whitelisted);
+
+        // ⭐ 2026-12-05 (Your Details test step 26 failed, the user's "Yes"): Home
+        // also reads the name the ACCOUNT holds, so a name changed on another phone
+        // or browser shows here too; if it cannot be read, the saved name stays.
+        if (accountName && (accountName.firstName !== p.firstName || accountName.lastName !== p.lastName)) {
+          const next = { ...p, firstName: accountName.firstName, lastName: accountName.lastName };
+          setProfile(next);
+          saveUserProfile(next).catch(() => { /* shown now; saved again next time */ });
+        }
       })();
     }, [])
   );
@@ -115,6 +126,59 @@ export default function HomeScreen() {
 
   function showCouldNotCheck() {
     showAlert("Couldn't check your events", 'Please check your connection and try again.');
+  }
+
+  // The Logout steps (moved unchanged out of the old small Your Details box,
+  // 2026-12-05): the Organiser-events check, then "Log out?".
+  async function handleLogoutPress() {
+    setUserDetailsVisible(false);
+    const eventCount = await checkOrganiserHasEvents();
+    if (eventCount === null) { showCouldNotCheck(); return; }
+    if (eventCount > 0) {
+      showAlert('Cannot Log Out', `You have ${eventCount} active event${eventCount !== 1 ? 's' : ''}. Please delete all your events before logging out.`);
+      return;
+    }
+    setTimeout(() => {
+      // ⭐ "Log out from all devices" (2026-10-30, the user's yes):
+      // also ends this number's login on every other phone and
+      // browser. Main buttons first, Cancel last (app convention).
+      const finishLocalLogout = async () => {
+        await clearUserProfile();
+        await AsyncStorage.clear();
+        router.replace('/(auth)/name-entry');
+      };
+      showAlert(
+        'Log out?',
+        // Wording 2026-11-27 (the user's "Yes"): Log out only ends the sign-in — the
+        // person stays in their events and Admin roles (server logout route, since 031ff45).
+        'You will be logged out on this phone. You stay in all your events and keep any Admin roles — log in again with the same number to carry on.\n\n"Log out from all devices" also logs you out on your other phones and browsers.',
+        [
+          {
+            text: 'Log out', onPress: async () => {
+              const profile = await getUserProfile();
+              if (profile?.mobile) await logoutUser(profile.mobile).catch(() => false);
+              await finishLocalLogout();
+            },
+          },
+          {
+            text: 'Log out from all devices', onPress: async () => {
+              const profile = await getUserProfile();
+              const ok = profile?.mobile ? await logoutUser(profile.mobile, true).catch(() => false) : false;
+              if (!ok) {
+                // Stay logged in here, so they can try again.
+                setTimeout(() => showAlert(
+                  'Could not log out other devices',
+                  'Please check your connection and try again. If your login has ended, renew it first.',
+                ), 300);
+                return;
+              }
+              await finishLocalLogout();
+            },
+          },
+          { text: 'Cancel', style: 'cancel' },
+        ]
+      );
+    }, 300);
   }
 
   async function handleDeleteAccountPress() {
@@ -228,83 +292,19 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </Modal>
 
-      {/* User details modal */}
-      <Modal
+      {/* ⭐ Your Details is a full page that slides in (2026-12-05, the user's
+          "Yes" to the Your Details plan) — components/YourDetailsPage.tsx.
+          Logout / Delete Account: the page closes first, then the same steps
+          as before (a pop-up cannot open while the page is still sliding away). */}
+      <YourDetailsPage
         visible={userDetailsVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setUserDetailsVisible(false)}
-      >
-        <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={() => setUserDetailsVisible(false)}>
-          <View style={styles.userDetailsSheet}>
-            <Text style={styles.userDetailsTitle}>Your Details</Text>
-            <Text style={styles.userDetailsText}>Name: {profile?.firstName ?? ''} {profile?.lastName ?? ''}</Text>
-            <Text style={styles.userDetailsText}>Mobile: +91 {profile?.mobile ?? ''}</Text>
-            <View style={styles.userDetailsButtons}>
-              <TouchableOpacity style={[styles.logoutBtn, styles.logoutOutline]} onPress={async () => {
-                setUserDetailsVisible(false);
-                const eventCount = await checkOrganiserHasEvents();
-                if (eventCount === null) { showCouldNotCheck(); return; }
-                if (eventCount > 0) {
-                  showAlert('Cannot Log Out', `You have ${eventCount} active event${eventCount !== 1 ? 's' : ''}. Please delete all your events before logging out.`);
-                  return;
-                }
-                setTimeout(() => {
-                  // ⭐ "Log out from all devices" (2026-10-30, the user's yes):
-                  // also ends this number's login on every other phone and
-                  // browser. Main buttons first, Cancel last (app convention).
-                  const finishLocalLogout = async () => {
-                    await clearUserProfile();
-                    await AsyncStorage.clear();
-                    router.replace('/(auth)/name-entry');
-                  };
-                  showAlert(
-                    'Log out?',
-                    // Wording 2026-11-27 (the user's "Yes"): Log out only ends the sign-in — the
-                    // person stays in their events and Admin roles (server logout route, since 031ff45).
-                    'You will be logged out on this phone. You stay in all your events and keep any Admin roles — log in again with the same number to carry on.\n\n"Log out from all devices" also logs you out on your other phones and browsers.',
-                    [
-                      {
-                        text: 'Log out', onPress: async () => {
-                          const profile = await getUserProfile();
-                          if (profile?.mobile) await logoutUser(profile.mobile).catch(() => false);
-                          await finishLocalLogout();
-                        },
-                      },
-                      {
-                        text: 'Log out from all devices', onPress: async () => {
-                          const profile = await getUserProfile();
-                          const ok = profile?.mobile ? await logoutUser(profile.mobile, true).catch(() => false) : false;
-                          if (!ok) {
-                            // Stay logged in here, so they can try again.
-                            setTimeout(() => showAlert(
-                              'Could not log out other devices',
-                              'Please check your connection and try again. If your login has ended, renew it first.',
-                            ), 300);
-                            return;
-                          }
-                          await finishLocalLogout();
-                        },
-                      },
-                      { text: 'Cancel', style: 'cancel' },
-                    ]
-                  );
-                }, 300);
-              }}>
-                <Text style={[styles.logoutBtnText, { color: Colors.danger }]}>Logout</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.okBtn} onPress={() => setUserDetailsVisible(false)}>
-                <Text style={styles.okBtnText}>OK</Text>
-              </TouchableOpacity>
-            </View>
-            <TouchableOpacity style={styles.deleteAccountBtn} onPress={handleDeleteAccountPress}>
-              <Text style={styles.deleteAccountBtnText}>Delete Account</Text>
-            </TouchableOpacity>
-            {/* The Privacy and Terms links moved to the Home page itself
-                (2026-11-07, the user's yes) — shown once, under "Privacy & Terms". */}
-          </View>
-        </TouchableOpacity>
-      </Modal>
+        profile={profile}
+        isWhitelisted={isWhitelisted}
+        onClose={() => setUserDetailsVisible(false)}
+        onProfileSaved={p => setProfile(p)}
+        onLogout={() => { setUserDetailsVisible(false); setTimeout(() => { void handleLogoutPress(); }, 400); }}
+        onDelete={() => { setUserDetailsVisible(false); setTimeout(() => { void handleDeleteAccountPress(); }, 400); }}
+      />
 
       {/* Settings modal */}
       <Modal

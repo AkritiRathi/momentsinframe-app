@@ -353,11 +353,11 @@ export default function OrganiserLoginScreen() {
             <Text style={styles.btnText}>{btnLabel}</Text>
           </TouchableOpacity>
 
-          {mode === 'login' && (
-            <TouchableOpacity style={styles.forgotBtn} onPress={() => { resetFields(); setForgotStep('send'); setOtp(''); setMode('forgot'); }}>
-              <Text style={styles.forgotText}>Forgot password?</Text>
-            </TouchableOpacity>
-          )}
+          {/* "Forgot password?" REMOVED from this page (2026-12-05, the user:
+              "No - they can always go back the home/welcome page - open Your
+              Details and reset from there - they are not stuck."). The reset
+              runs in Home → Your Details → Change password → Forgot password?.
+              The 'forgot' screens below are no longer reached (pre-launch tidy-up). */}
         </ScrollView>
       </KeyboardAvoidingView>
       {alertOverlay}

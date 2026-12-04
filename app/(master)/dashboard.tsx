@@ -114,6 +114,7 @@ export default function DashboardScreen() {
     router.replace('/(auth)/home');
   }
 
+  // [UNUSED since 2026-12-05 — moved to components/YourDetailsPage.tsx]
   async function submitChangePassword() {
     setCpError('');
     if (!cpCurrent.trim() || !cpNew.trim() || !cpConfirm.trim()) {
@@ -247,6 +248,11 @@ export default function DashboardScreen() {
           <TouchableOpacity style={styles.newBtn} onPress={() => router.push('/(master)/create-event')}>
             <Text style={styles.newBtnText}>+ New event</Text>
           </TouchableOpacity>
+          {/* ⭐ 2026-12-05 (the user's "Yes" to the Your Details plan, point 5):
+              the ⚙️ only for the master (its one item is Manage Whitelist);
+              hidden for every other Organiser. Change Password moved to
+              Home → Your Details (components/YourDetailsPage.tsx). */}
+          {organiserPhone === '8826388888' && (
           <TouchableOpacity ref={gearRef} style={styles.settingsBtn} onPress={() => {
             gearRef.current?.measure((_x, _y, width, height, pageX, pageY) => {
               setDropPos({ top: pageY + height + 4, right: Dimensions.get('window').width - pageX - width });
@@ -255,6 +261,7 @@ export default function DashboardScreen() {
           }}>
             <Text style={styles.settingsIcon}>⚙️</Text>
           </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -280,13 +287,6 @@ export default function DashboardScreen() {
         <Modal transparent animationType="fade" onRequestClose={() => setSettingsVisible(false)}>
           <TouchableOpacity style={styles.dropBackdrop} activeOpacity={1} onPress={() => setSettingsVisible(false)}>
             <View style={[styles.dropdown, { position: 'absolute', top: dropPos.top, right: dropPos.right }]}>
-              <TouchableOpacity style={styles.dropRow} onPress={() => {
-                setSettingsVisible(false);
-                setCpCurrent(''); setCpNew(''); setCpConfirm('');
-                setCpVisible(true);
-              }}>
-                <Text style={styles.dropText}>Change Password</Text>
-              </TouchableOpacity>
               {organiserPhone === '8826388888' && (
                 <TouchableOpacity style={styles.dropRow} onPress={() => {
                   setSettingsVisible(false);
@@ -300,55 +300,9 @@ export default function DashboardScreen() {
         </Modal>
       )}
 
-      {/* Change password modal */}
-      {cpVisible && (
-        <Modal transparent animationType="fade" onRequestClose={() => setCpVisible(false)}>
-          <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-          <View style={styles.cpOverlay}>
-            <View style={styles.cpBox}>
-              <Text style={styles.cpTitle}>Change Organiser Password</Text>
-              <View style={styles.cpRow}>
-                <TextInput style={styles.cpInput} value={cpCurrent} onChangeText={setCpCurrent}
-                  placeholder="Current password" placeholderTextColor="#555"
-                  secureTextEntry={!cpShowCurrent} autoFocus autoCapitalize="none" />
-                <TouchableOpacity style={styles.cpEye} onPress={() => setCpShowCurrent(!cpShowCurrent)}>
-                  <Text>{cpShowCurrent ? '🙈' : '👁️'}</Text>
-                </TouchableOpacity>
-              </View>
-              <View style={styles.cpRow}>
-                <TextInput style={styles.cpInput} value={cpNew} onChangeText={setCpNew}
-                  placeholder="New password" placeholderTextColor="#555"
-                  secureTextEntry={!cpShowNew} autoCapitalize="none" />
-                <TouchableOpacity style={styles.cpEye} onPress={() => setCpShowNew(!cpShowNew)}>
-                  <Text>{cpShowNew ? '🙈' : '👁️'}</Text>
-                </TouchableOpacity>
-              </View>
-              <View style={styles.cpRow}>
-                <TextInput style={styles.cpInput} value={cpConfirm} onChangeText={setCpConfirm}
-                  placeholder="Confirm new password" placeholderTextColor="#555"
-                  secureTextEntry={!cpShowConfirm} autoCapitalize="none" />
-                <TouchableOpacity style={styles.cpEye} onPress={() => setCpShowConfirm(!cpShowConfirm)}>
-                  <Text>{cpShowConfirm ? '🙈' : '👁️'}</Text>
-                </TouchableOpacity>
-              </View>
-              {cpError ? <Text style={styles.cpError}>{cpError}</Text> : null}
-              <View style={styles.cpBtns}>
-                <TouchableOpacity style={styles.cpBtnCancel} onPress={() => { setCpVisible(false); setCpError(''); }}>
-                  <Text style={styles.cpBtnCancelText}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.cpBtnPrimary} onPress={submitChangePassword}>
-                  <Text style={styles.cpBtnPrimaryText}>Save</Text>
-                </TouchableOpacity>
-              </View>
-              <TouchableOpacity style={styles.cpForgot} onPress={() => { setCpVisible(false); router.push('/(auth)/organiser-login?mode=forgot'); }}>
-                <Text style={styles.cpForgotText}>Forgot password?</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-          </TouchableWithoutFeedback>
-        </Modal>
-      )}
-
+      {/* The Change password pop-up moved to Home → Your Details (2026-12-05);
+          submitChangePassword and the cp* values below are no longer used
+          (left for the pre-launch tidy-up, project_prelaunch_tidyup.md). */}
       {alertOverlay}
     </SafeAreaView>
   );

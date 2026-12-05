@@ -142,6 +142,10 @@ export default function MyPhotosScreen() {
   // Face search progress: the search runs in chunks; "found" drives the
   // "N found" line under "Searching…" (B4, face codes step 7).
   const [searchProgress, setSearchProgress] = useState<{ checked: number; total: number; found: number } | null>(null);
+  // 2026-12-05 (fix 2): Cancel the running face search. The flag stops the
+  // chunk loop; the controller aborts the chunk in flight at once.
+  const cancelSearchRef = useRef(false);
+  const searchAbortRef = useRef<AbortController | null>(null);
   // B9 (2026-11-04, the user's yes): the search covers scanned photos only;
   // `preparing` = photos not searched yet (still being scanned), shown on the
   // results screen so the guest knows to search again in a few minutes.
@@ -680,9 +684,20 @@ export default function MyPhotosScreen() {
       const fresh = (list: Photo[]) => list.filter(p => !seen.has(p.id) && (seen.add(p.id), true));
       setPreparing(0);
       setSearchProgress({ checked: 0, total, found: 0 });
+      cancelSearchRef.current = false;
+      const ac = new AbortController();
+      searchAbortRef.current = ac;
       const tPerfSearch = Date.now(); // ⏱ PERF
       do {
-        const result = await findMyPhotos(slug, base64, adminPhone, userMobile, after);
+        const result = await findMyPhotos(slug, base64, adminPhone, userMobile, after, ac.signal);
+        if (cancelSearchRef.current) {
+          // Cancel pressed: drop what was found, back to the camera, no error.
+          searchAbortRef.current = null;
+          setSearchProgress(null);
+          setCapturing(false);
+          setMode('camera');
+          return;
+        }
         if (result.error) {
           if (checked === 0) {
             // First chunk failed (e.g. no face in the selfie): back to the camera.
@@ -718,6 +733,7 @@ export default function MyPhotosScreen() {
         main.sort(byTime);
         other.sort(byTime);
       }
+      searchAbortRef.current = null;
       setSearchProgress(null);
       if (stoppedEarly) {
         showAlert('Search stopped part-way', `Checked ${checked} of ${total} photos. Try again to search the rest.`);
@@ -1098,6 +1114,10 @@ export default function MyPhotosScreen() {
             {searchProgress.found} found
           </Text>
         ) : null}
+        {/* 2026-12-05 (fix 2): a way out if the search is slow. */}
+        <TouchableOpacity style={styles.searchCancelBtn} onPress={() => { cancelSearchRef.current = true; searchAbortRef.current?.abort(); }}>
+          <Text style={styles.searchCancelText}>Cancel</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -1428,6 +1448,8 @@ const styles = StyleSheet.create({
   // Searching
   centeredScreen: { flex: 1, backgroundColor: Colors.background, justifyContent: 'center', alignItems: 'center', gap: 16 },
   searchingText: { fontSize: 15, color: Colors.textMuted, textAlign: 'center' },
+  searchCancelBtn: { marginTop: 24, borderWidth: 1, borderColor: '#333', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 32 },
+  searchCancelText: { fontSize: 15, fontWeight: '600', color: Colors.textMuted },
 
   // Results header
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, borderBottomWidth: 0.5, borderBottomColor: '#222' },

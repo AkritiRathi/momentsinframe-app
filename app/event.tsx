@@ -4407,10 +4407,13 @@ export default function EventScreen() {
                         <TouchableOpacity
                           style={styles.notifViewDupsBtn}
                           onPress={() => {
-                            setNotificationsVisible(false);
+                            // 2026-12-05 (fix 3): open AFTER the notifications
+                            // Modal dismisses (400 ms) — a Modal can't open over
+                            // a sibling, so without this it did nothing.
                             setDuplicateResults([...item.duplicateData, ...(item.removedData ?? [])] as any);
                             setDuplicateViewerIndex(0);
-                            setDuplicateViewerVisible(true);
+                            setNotificationsVisible(false);
+                            setTimeout(() => setDuplicateViewerVisible(true), 400);
                           }}
                         >
                           <Text style={styles.notifViewDupsText}>View photos</Text>

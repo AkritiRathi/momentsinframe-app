@@ -776,11 +776,14 @@ export default function EventDetailScreen() {
           {
             text: 'Unblock & Add',
             onPress: async () => {
-              await Promise.all([
+              // 2026-12-05 (side finding): check the unblock; show only a
+              // server-confirmed unblock, never just because it was tapped.
+              const [, unblock] = await Promise.all([
                 addAllowedGuests(params.slug, params.organiserPhone!, pw, [{ phone, name }]),
                 setGuestBlocked(params.slug, phone, false, params.organiserPhone!, pw),
               ]);
-              setJoinedGuests(prev => prev.map(g => g.mobile === phone ? { ...g, is_blocked: false } : g));
+              if (unblock?.error) { showAlert('Error', unblock.error); }
+              else { setJoinedGuests(prev => prev.map(g => g.mobile === phone ? { ...g, is_blocked: false } : g)); }
               await loadAllowedGuests();
             },
           },
@@ -1474,11 +1477,13 @@ export default function EventDetailScreen() {
                                   {
                                     text: 'Unblock & Add',
                                     onPress: async () => {
-                                      await Promise.all([
+                                      // 2026-12-05 (side finding): check the unblock result.
+                                      const [, unblock] = await Promise.all([
                                         addAllowedGuests(params.slug, params.organiserPhone!, pw, [{ phone: jg.mobile, name: jg.name ?? undefined }]),
                                         setGuestBlocked(params.slug, jg.mobile, false, params.organiserPhone!, pw),
                                       ]);
-                                      setJoinedGuests(prev => prev.map(g => g.mobile === jg.mobile ? { ...g, is_blocked: false } : g));
+                                      if (unblock?.error) { showAlert('Error', unblock.error); }
+                                      else { setJoinedGuests(prev => prev.map(g => g.mobile === jg.mobile ? { ...g, is_blocked: false } : g)); }
                                       await loadAllowedGuests();
                                     },
                                   },

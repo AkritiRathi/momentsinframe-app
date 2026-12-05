@@ -635,20 +635,33 @@ export async function updateEventSettings(slug: string, organiserPhone: string, 
 // ⭐ ONE CHUNK of the face search (2026-11-01): pass `after` = the previous
 // chunk's `next` until `next` is null. `total` comes on the first chunk only;
 // `failed` = photos that could not be checked even after a retry.
-export async function findMyPhotos(slug: string, selfieBase64: string, adminPhone?: string, userMobile?: string, after?: string | null): Promise<{ photos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; otherPhotos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; total?: number | null; checked?: number; failed?: number; next?: string | null; preparing?: number; error?: string }> {
+export async function findMyPhotos(slug: string, selfieBase64: string, adminPhone?: string, userMobile?: string, after?: string | null, external?: AbortSignal): Promise<{ photos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; otherPhotos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; total?: number | null; checked?: number; failed?: number; next?: string | null; preparing?: number; error?: string }> {
   // MUST go through authHeaders: this route requires the login token since
   // 2026-10-08. It used a bare fetch and broke the moment the server started
   // enforcing — the exact trap the token work warned about.
-  const res = await fetch(`${API_BASE_URL}/api/native/events/${slug}/find-my-photos`, {
-    method: 'POST',
-    headers: await authHeaders({ 'Content-Type': 'application/json' }),
-    // keep: true — the person has agreed (Agree screen, 2026-11-10): the server
-    // keeps the face from this selfie for THIS event only (RULES G56), replacing
-    // any earlier one. This app only ever sends a selfie after that agreement.
-    body: JSON.stringify({ selfieBase64, keep: true, ...(after ? { after } : {}), ...(adminPhone ? { adminPhone } : {}), ...(userMobile ? { userMobile } : {}) }),
-  });
-  const text = await res.text();
-  try { return JSON.parse(text); } catch { return { error: 'Server returned an unexpected response. Please try again.' }; }
+  // 2026-12-05 (fix 2): a 20 s timeout per chunk + an optional Cancel signal,
+  // so the search can never hang and Cancel stops the current chunk at once.
+  const { signal, clear, controller } = makeTimeout(20000);
+  const relay = () => controller.abort();
+  if (external) { if (external.aborted) controller.abort(); else external.addEventListener('abort', relay); }
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/native/events/${slug}/find-my-photos`, {
+      method: 'POST',
+      headers: await authHeaders({ 'Content-Type': 'application/json' }),
+      // keep: true — the person has agreed (Agree screen, 2026-11-10): the server
+      // keeps the face from this selfie for THIS event only (RULES G56), replacing
+      // any earlier one. This app only ever sends a selfie after that agreement.
+      body: JSON.stringify({ selfieBase64, keep: true, ...(after ? { after } : {}), ...(adminPhone ? { adminPhone } : {}), ...(userMobile ? { userMobile } : {}) }),
+      signal,
+    });
+    const text = await res.text();
+    try { return JSON.parse(text); } catch { return { error: 'Server returned an unexpected response. Please try again.' }; }
+  } catch {
+    return { error: external && external.aborted ? '__cancelled__' : 'Could not reach the server. Please check your connection and try again.' };
+  } finally {
+    clear();
+    if (external) external.removeEventListener('abort', relay);
+  }
 }
 
 // ⭐ FIND MY PHOTOS REMEMBERS YOU (2026-11-10, the user's decisions): opening
@@ -656,16 +669,21 @@ export async function findMyPhotos(slug: string, selfieBase64: string, adminPhon
 // Agree screen). Otherwise the saved results — with one search by the kept
 // face first on the server when new photos were scanned since the last look.
 export async function findMyPhotosOpen(slug: string): Promise<{ needsSelfie?: boolean; photos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; otherPhotos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; preparing?: number; error?: string }> {
+  // 2026-12-05 (fix 2): a 20 s timeout so opening Find My Photos can't hang.
+  const { signal, clear } = makeTimeout(20000);
   try {
     const res = await fetch(`${API_BASE_URL}/api/native/events/${slug}/find-my-photos`, {
       method: 'POST',
       headers: await authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ open: true }),
+      signal,
     });
     const text = await res.text();
     try { return JSON.parse(text); } catch { return { error: 'Server returned an unexpected response. Please try again.' }; }
   } catch {
     return { error: 'Could not reach the server. Please check your connection and try again.' };
+  } finally {
+    clear();
   }
 }
 

@@ -776,14 +776,20 @@ export default function EventDetailScreen() {
           {
             text: 'Unblock & Add',
             onPress: async () => {
-              // 2026-12-05 (side finding): check the unblock; show only a
-              // server-confirmed unblock, never just because it was tapped.
-              const [, unblock] = await Promise.all([
-                addAllowedGuests(params.slug, params.organiserPhone!, pw, [{ phone, name }]),
-                setGuestBlocked(params.slug, phone, false, params.organiserPhone!, pw),
-              ]);
-              if (unblock?.error) { showAlert('Error', unblock.error); }
-              else { setJoinedGuests(prev => prev.map(g => g.mobile === phone ? { ...g, is_blocked: false } : g)); }
+              // 2026-12-05 (side finding + gap fix): check BOTH the add and the
+              // unblock, and catch a network failure in either, so nothing is
+              // left showing as done when it was not.
+              try {
+                const [addRes, unblock] = await Promise.all([
+                  addAllowedGuests(params.slug, params.organiserPhone!, pw, [{ phone, name }]),
+                  setGuestBlocked(params.slug, phone, false, params.organiserPhone!, pw),
+                ]);
+                if (addRes?.error) { showAlert('Error', addRes.error); }
+                else if (unblock?.error) { showAlert('Error', unblock.error); }
+                else { setJoinedGuests(prev => prev.map(g => g.mobile === phone ? { ...g, is_blocked: false } : g)); }
+              } catch {
+                showAlert('Error', "Couldn't update. Please check your connection and try again.");
+              }
               await loadAllowedGuests();
             },
           },
@@ -1477,13 +1483,18 @@ export default function EventDetailScreen() {
                                   {
                                     text: 'Unblock & Add',
                                     onPress: async () => {
-                                      // 2026-12-05 (side finding): check the unblock result.
-                                      const [, unblock] = await Promise.all([
-                                        addAllowedGuests(params.slug, params.organiserPhone!, pw, [{ phone: jg.mobile, name: jg.name ?? undefined }]),
-                                        setGuestBlocked(params.slug, jg.mobile, false, params.organiserPhone!, pw),
-                                      ]);
-                                      if (unblock?.error) { showAlert('Error', unblock.error); }
-                                      else { setJoinedGuests(prev => prev.map(g => g.mobile === jg.mobile ? { ...g, is_blocked: false } : g)); }
+                                      // 2026-12-05 (side finding + gap fix): check BOTH results and catch a network failure.
+                                      try {
+                                        const [addRes, unblock] = await Promise.all([
+                                          addAllowedGuests(params.slug, params.organiserPhone!, pw, [{ phone: jg.mobile, name: jg.name ?? undefined }]),
+                                          setGuestBlocked(params.slug, jg.mobile, false, params.organiserPhone!, pw),
+                                        ]);
+                                        if (addRes?.error) { showAlert('Error', addRes.error); }
+                                        else if (unblock?.error) { showAlert('Error', unblock.error); }
+                                        else { setJoinedGuests(prev => prev.map(g => g.mobile === jg.mobile ? { ...g, is_blocked: false } : g)); }
+                                      } catch {
+                                        showAlert('Error', "Couldn't update. Please check your connection and try again.");
+                                      }
                                       await loadAllowedGuests();
                                     },
                                   },

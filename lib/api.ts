@@ -571,16 +571,26 @@ export async function clearAllowedGuests(slug: string, organiserPhone: string, o
 // back: removing guests should be per guest, through block/unblock.
 
 export async function setGuestBlocked(slug: string, mobile: string, isBlocked: boolean, organiserPhone: string, organiserPassword: string): Promise<{ success?: boolean; error?: string }> {
-  const res = await fetch(`${API_BASE_URL}/api/native/events/${slug}/guests/${mobile}`, {
-    method: 'PATCH',
-    headers: await authHeaders({
-      'Content-Type': 'application/json',
-      'x-organiser-phone': organiserPhone,
-      'x-organiser-password': organiserPassword,
-    }),
-    body: JSON.stringify({ is_blocked: isBlocked }),
-  });
-  return readAnswer(res, organiserPassword);
+  // 2026-12-05 (fix 1): a 15 s timeout + safe read, so a dead-but-open
+  // connection can never leave Block/Unblock hanging or throw unhandled.
+  const { signal, clear } = makeTimeout(15000);
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/native/events/${slug}/guests/${mobile}`, {
+      method: 'PATCH',
+      headers: await authHeaders({
+        'Content-Type': 'application/json',
+        'x-organiser-phone': organiserPhone,
+        'x-organiser-password': organiserPassword,
+      }),
+      body: JSON.stringify({ is_blocked: isBlocked }),
+      signal,
+    });
+    return await readAnswer(res, organiserPassword);
+  } catch {
+    return { error: "Couldn't update. Please check your connection and try again." };
+  } finally {
+    clear();
+  }
 }
 
 export async function listJoinedGuestsForUser(slug: string, userPhone: string): Promise<{ guests?: { name: string; mobile: string; is_blocked: boolean; is_removed?: boolean; photo_count: number; role: 'organiser' | 'coadmin' | 'user' }[]; owner_phone?: string; is_closed?: boolean; total_photo_count?: number; deleted_accounts?: number | null; unknown_photo_count?: number | null; error?: string }> {
@@ -588,12 +598,25 @@ export async function listJoinedGuestsForUser(slug: string, userPhone: string): 
 }
 
 export async function setGuestBlockedByUser(slug: string, mobile: string, isBlocked: boolean, userPhone: string): Promise<{ success?: boolean; error?: string }> {
-  const res = await fetch(`${API_BASE_URL}/api/native/events/${slug}/guests/${mobile}`, {
-    method: 'PATCH',
-    headers: await authHeaders({ 'Content-Type': 'application/json', 'x-user-phone': userPhone }),
-    body: JSON.stringify({ is_blocked: isBlocked }),
-  });
-  return res.json();
+  // 2026-12-05 (fix 1): a 15 s timeout + safe read. It used to be a bare
+  // fetch + res.json(), so a stalled connection hung forever and a non-JSON
+  // reply threw — leaving Block/Unblock spinning with no message.
+  const { signal, clear } = makeTimeout(15000);
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/native/events/${slug}/guests/${mobile}`, {
+      method: 'PATCH',
+      headers: await authHeaders({ 'Content-Type': 'application/json', 'x-user-phone': userPhone }),
+      body: JSON.stringify({ is_blocked: isBlocked }),
+      signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return { error: (data && data.error) || "Couldn't update. Please check your connection and try again." };
+    return data;
+  } catch {
+    return { error: "Couldn't update. Please check your connection and try again." };
+  } finally {
+    clear();
+  }
 }
 
 export async function joinEvent(joinCode: string, phone?: string) {

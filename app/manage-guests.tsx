@@ -57,7 +57,7 @@ export default function ManageGuestsScreen() {
     userMobile: string;
     eventName: string;
   }>();
-  const { showAlert } = useAlert();
+  const { showAlert, alertOverlay } = useAlert();
 
   const [guests, setGuests] = useState<Guest[]>([]);
   const [totalPhotos, setTotalPhotos] = useState<number | null>(null);
@@ -139,13 +139,20 @@ export default function ManageGuestsScreen() {
     const phone = params.userMobile || params.adminPhone;
     if (!phone) return;
     setTogglingGuest(mobile);
-    const result = await setGuestBlockedByUser(params.slug, mobile, !currentlyBlocked, phone);
-    setTogglingGuest(null);
-    if (result.error) {
-      showAlert('Error', result.error);
-    } else {
+    // 2026-12-05 (fix 1): always clear the spinner, show an error on failure,
+    // and flip the row only when the server confirms.
+    try {
+      const result = await setGuestBlockedByUser(params.slug, mobile, !currentlyBlocked, phone);
+      if (result.error) {
+        showAlert('Error', result.error);
+        return;
+      }
       setGuests(prev => prev.map(g => g.mobile === mobile ? { ...g, is_blocked: !currentlyBlocked } : g));
       markGalleryChanged(params.slug); // the event screen behind reloads on return
+    } catch {
+      showAlert('Error', "Couldn't update. Please check your connection and try again.");
+    } finally {
+      setTogglingGuest(null);
     }
   }
 
@@ -253,6 +260,9 @@ export default function ManageGuestsScreen() {
           </>
         )}
       </ScrollView>
+      {/* 2026-12-05 (fix 1 completion): the screen used showAlert but never
+          rendered the box, so Block/Unblock errors were invisible. */}
+      {alertOverlay}
     </View>
   );
 }

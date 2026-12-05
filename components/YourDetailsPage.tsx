@@ -37,7 +37,6 @@ import {
 // "Yes for both"): one message under EACH empty box, instead of one line.
 const FIRST_MISSING = 'Please enter your first name.';
 const LAST_MISSING = 'Please enter your last name.';
-const SAVED = 'Name updated.';
 const NO_CONNECTION = "Couldn't save. Please check your connection and try again.";
 
 function same(a: string, b: string): boolean {
@@ -65,6 +64,13 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
   const [last, setLast] = useState('');
   const [saved, setSaved] = useState({ first: '', last: '' });
   const [ask, setAsk] = useState<{ then: Leave | null } | null>(null);
+  // ⭐ 2026-12-05 (the user: "option 3 with want was changed - first name,
+  // last name, email then go to the Home screen" → "Yes for both"): after a
+  // successful save, a pop-up lists what changed (old → new per box) with ONE
+  // OK. OK → Home (from the Confirm button or the back arrow), or on to
+  // Logout / Delete Account when that is where the person was going.
+  // Replaces 'Name updated.' on the page.
+  const [done, setDone] = useState<{ then: Leave | null; lines: { what: string; from: string; to: string }[] } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -89,7 +95,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
     if (!visible || !profile) return;
     setFirst(profile.firstName); setLast(profile.lastName);
     setSaved({ first: profile.firstName, last: profile.lastName });
-    setAsk(null); setError(''); setNotice(''); setPw(null); setPwDone(''); setMissing({ first: false, last: false });
+    setAsk(null); setDone(null); setError(''); setNotice(''); setPw(null); setPwDone(''); setMissing({ first: false, last: false });
     setHasPassword(null); setPwCheckFailed(false);
     if (isWhitelisted) {
       organiserExists(profile.mobile)
@@ -111,7 +117,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
       setFirst(next.firstName); setLast(next.lastName);
     });
     // Only when the page OPENS: saving a name updates `profile` too, and that
-    // must not wipe "Name updated." off the page.
+    // must not reset the page while "Your details were updated" is showing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
@@ -150,12 +156,21 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
       return;
     }
     const next = { ...profile, firstName: result.firstName, lastName: result.lastName };
+    const changes: { what: string; from: string; to: string }[] = [];
+    if (next.firstName !== saved.first) changes.push({ what: 'First name', from: saved.first, to: next.firstName });
+    if (next.lastName !== saved.last) changes.push({ what: 'Last name', from: saved.last, to: next.lastName });
     try { await saveUserProfile(next); } catch { /* the server has it; the phone catches up at the next sign-in */ }
     onProfileSaved(next);
     setSaved({ first: next.firstName, last: next.lastName });
     setFirst(next.firstName); setLast(next.lastName);
-    setNotice(SAVED);
-    carryOn(then);
+    setDone({ then, lines: changes });
+  }
+
+  // OK on "Your details were updated": Home, or on to Logout / Delete Account.
+  function finishDone() {
+    const then = done?.then ?? null;
+    setDone(null);
+    if (then === null || then === 'close') onClose(); else carryOn(then);
   }
 
   function discard(then: Leave | null) {
@@ -281,6 +296,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={() => {
       if (saving || pwBusy) return;
+      if (done) { finishDone(); return; }
       if (pw) { setPw(null); return; }
       if (ask) { setAsk(null); return; }
       leave('close');
@@ -376,6 +392,23 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
               </TouchableOpacity>
               <TouchableOpacity style={styles.tertiary} disabled={saving} onPress={() => setAsk(null)}>
                 <Text style={styles.tertiaryText}>Keep editing</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {/* "Your details were updated" — what changed, then OK */}
+        {done && (
+          <View style={styles.overlay}>
+            <View style={styles.box}>
+              <Text style={styles.boxTitle}>Your details were updated</Text>
+              {done.lines.map(l => (
+                <Text key={l.what} style={styles.changeLine}>
+                  {l.what}: <Text style={styles.changeFrom}>{l.from}</Text> → <Text style={styles.changeTo}>{l.to}</Text>
+                </Text>
+              ))}
+              <TouchableOpacity style={styles.primary} onPress={finishDone}>
+                <Text style={styles.primaryText}>OK</Text>
               </TouchableOpacity>
             </View>
           </View>

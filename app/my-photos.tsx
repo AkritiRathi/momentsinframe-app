@@ -14,17 +14,16 @@ import Animated, { useSharedValue, useAnimatedStyle, withSpring, runOnJS } from 
 import { FlashList, FlashListRef } from '@shopify/flash-list';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImageManipulator from 'expo-image-manipulator';
-import * as Sharing from 'expo-sharing';
 import * as SecureStore from 'expo-secure-store';
 import * as MediaLibrary from 'expo-media-library';
-const MediaStore = Platform.OS === 'android' ? require('media-store').default : null;
 // ⏸ DEAD 2026-11-08 — review after 2027-01-08; delete ONLY after the user confirms
 // (project_prelaunch_tidyup.md). Unused since the iPhone save chain moved to lib/photoSave.ts.
 // let PhotoSaver: { saveToPhotos: (fileUri: string, dateTakenMs: number, albumName: string) => Promise<string | null> } | null = null;
 // try { PhotoSaver = require('photo-saver').default; } catch {}
-import { findMyPhotos, findMyPhotosOpen, prepareZip, getZipOrder, describeSkippedPhotos, isPhotoGoneError, DownloadCancelled, isDownloadCancelled } from '../lib/api';
+import { findMyPhotos, findMyPhotosOpen, describeSkippedPhotos, isPhotoGoneError, DownloadCancelled, isDownloadCancelled } from '../lib/api';
 import { chooseZip } from '../lib/zipChoice';
-import { zipFileName } from '../lib/zipName';
+import { downloadZips } from '../lib/zipDownload';
+import { SkippedPhotosViewer } from '../components/SkippedPhotosViewer';
 import { usePhotoUrls, idsAroundRows } from '../lib/usePhotoUrls';
 import PhotoLightbox from '../components/PhotoLightbox';
 import PhotoActionRow from '../components/PhotoActionRow';
@@ -38,7 +37,7 @@ import { photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
 import { useReportMarks } from '../lib/useReportMarks';
 import { useReportPhoto } from '../lib/useReportPhoto';
 import ReportedMark from '../components/ReportedMark';
-import { reportPerf, perfView, perfZipArrived } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
+import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const OVAL_W = SCREEN_WIDTH * 0.65;
@@ -72,12 +71,6 @@ function formatDateLabel(iso: string) {
   return d.toLocaleDateString('en-IN', year(d) === year(new Date())
     ? { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }
     : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
-}
-
-function chunk<T>(arr: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-  return out;
 }
 
 // ── Thumbnail component with ref support ──────────────────────────────────────
@@ -173,6 +166,10 @@ export default function MyPhotosScreen() {
   // Mirrors event.tsx, the master — change all three together.
   const zipAbortRef = useRef<AbortController | null>(null);
   const zipTaskRef = useRef<{ cancelAsync: () => Promise<void> } | null>(null);
+  // The "Missing from download" viewer (components/SkippedPhotosViewer.tsx), opened
+  // by View after a ZIP — 2026-12-07, [universal-zip] (a), the user's "Yes".
+  const [skippedIds, setSkippedIds] = useState<string[]>([]);
+  const [skippedViewerVisible, setSkippedViewerVisible] = useState(false);
   // Lightbox single-photo download/share. actionLoading only DISABLED the
   // buttons, which do not grey out — so a tap looked ignored (user,
   // 2026-10-08). This drives the same overlay the Event screen shows.
@@ -805,31 +802,8 @@ export default function MyPhotosScreen() {
     ]);
   }
 
-  // Same helper as the Event screen: createDownloadResumable reports bytes as
-  // they arrive, which is what lets the dialog show a real bar.
-  async function downloadZipWithProgress(url: string, cacheUri: string): Promise<void> {
-    setZipBytes({ received: 0, total: 0 });
-    const task = FileSystem.createDownloadResumable(url, cacheUri, {}, (pr) => {
-      setZipBytes({
-        received: pr.totalBytesWritten,
-        total: pr.totalBytesExpectedToWrite > 0 ? pr.totalBytesExpectedToWrite : 0,
-      });
-    });
-    // ⛔ Hand the task to Cancel — see event.tsx for why the flag alone
-    // was not enough. `cancelAsync` stops the transfer mid-flight.
-    const tPerfDl = Date.now(); // ⏱ PERF
-    zipTaskRef.current = task;
-    let dlResult;
-    try {
-      dlResult = await task.downloadAsync();
-    } finally {
-      zipTaskRef.current = null;
-    }
-    // A cancelled task resolves undefined rather than throwing.
-    if (downloadCancelledRef.current) throw new DownloadCancelled();
-    if (!dlResult || dlResult.status !== 200) throw new Error(`HTTP ${dlResult?.status ?? 'error'}`);
-    perfZipArrived('fmp', cacheUri, Date.now() - tPerfDl); // ⏱ PERF
-  }
+  // The ZIP download + save live in lib/zipDownload.ts since 2026-12-07 —
+  // moved there word for word ([universal-zip]).
 
   // ⏱ TEMPORARY (2026-11-10, the user's "Yes"): one RUN_SUMMARY line per finished
   // multi-photo download. Remove before the launch (project_performance_tests.md).
@@ -929,94 +903,19 @@ export default function MyPhotosScreen() {
     finally { reportPerf('fmp', { kind: 'summary', op: 'zip', n: ids.length, cancelled: downloadCancelledRef.current ? 1 : 0, ms: Date.now() - tRun }); } // ⏱ PERF
   }
   async function doDownloadZipInner(ids: string[]) {
-    // Kept apart on purpose — only the unreadable ones can be retried.
-    const allMissing: string[] = [];
-    const allUnreadable: string[] = [];
-    const batchCount = Math.ceil(ids.length / 50);
-    downloadCancelledRef.current = false;
-    setDownloadKind('zip');
-    setDownloadProgress({ current: 0, total: batchCount });
-    setZipBytes(null);
-    setDownloadingBulk(true);
-    let batches = chunk(ids, 50);
-    // ⚠ Declared ABOVE the try so the catch can read them — the shape
-    // event.tsx already uses. Counts parts that ACTUALLY saved.
-    let savedBatches = 0;
-    // ⭐ 2026-12-07 ([zip-part-order] Point 2, the user's "Yes"): ZIP 1 holds the
-    // oldest (lib/api.ts getZipOrder; no answer → the order as chosen); names
-    // "<event> - <time tapped> - Part 1 of 7.zip" (lib/zipName.ts).
-    const tappedAt = new Date();
-    try {
-      // Cancel aborts this wait too (zipAbortRef), and a Cancel during it ends
-      // as "Download cancelled", never as "Download complete" (review, 2026-12-07).
-      zipAbortRef.current = new AbortController();
-      batches = chunk((await getZipOrder(slug, ids, zipAbortRef.current.signal)) ?? ids, 50);
-      if (downloadCancelledRef.current) throw new DownloadCancelled();
-      for (let i = 0; i < batches.length; i++) {
-        if (downloadCancelledRef.current) break;
-        setDownloadProgress({ current: i + 1, total: batches.length });
-        setZipBytes(null); // this part is being built — spinner, not bar
-        const filename = zipFileName(eventName, i + 1, batches.length, tappedAt);
-        zipAbortRef.current = new AbortController();
-        const tPerfZip = Date.now(); // ⏱ PERF
-        const zipRes = await prepareZip(slug, batches[i], idPhone, zipAbortRef.current.signal);
-        reportPerf('fmp', { kind: 'download', op: 'zip-wait', n: batches[i].length, ms: Date.now() - tPerfZip }); // ⏱ PERF
-        // ⛔ Check AFTER the await — that is where the time goes.
-        if (downloadCancelledRef.current) throw new DownloadCancelled();
-        if (zipRes.error) throw new Error(zipRes.error);
-        if (zipRes.missingIds?.length) allMissing.push(...zipRes.missingIds);
-        if (zipRes.unreadableIds?.length) allUnreadable.push(...zipRes.unreadableIds);
-        const cacheUri = `${FileSystem.cacheDirectory}${filename}`;
-        await downloadZipWithProgress(zipRes.zipUrl, cacheUri);
-        if (Platform.OS === 'android') {
-          let folderName = await SecureStore.getItemAsync(`downloads_folder_name_${slug}`);
-          if (!folderName) {
-            folderName = eventName;
-            await SecureStore.setItemAsync(`downloads_folder_name_${slug}`, folderName);
-          }
-          const localPath = cacheUri.replace('file://', '');
-          await MediaStore.saveToDownloads(localPath, filename, folderName, 'application/zip');
-        } else {
-          await Sharing.shareAsync(cacheUri, { mimeType: 'application/zip', dialogTitle: 'Save ZIP' });
-        }
-        await FileSystem.deleteAsync(cacheUri, { idempotent: true });
-        savedBatches++;   // only after the save really happened
-      }
-      exitDownloadMode();
-      const base = Platform.OS === 'ios'
-        ? (batches.length > 1 ? `${savedBatches} of ${batches.length} ZIPs shared.` : 'ZIP shared.')
-        : (batches.length > 1 ? `${savedBatches} of ${batches.length} ZIPs saved to Downloads.` : 'ZIP saved to Downloads.');
-      // ⛔ Never report a short zip as a plain success, and never offer a
-      // retry for a photo that no longer exists.
-      const { note, retryable } = describeSkippedPhotos(allMissing, allUnreadable);
-      if (retryable.length > 0) {
-        showAlert('Download complete', `${base} ${note}`, [
-          { text: `Retry ${retryable.length}`, onPress: async () => { await doDownloadZip(retryable); } },
-          { text: 'OK' },
-        ]);
-      } else if (note) {
-        showAlert('Download complete', `${base} ${note}`);
-      } else {
-        showAlert('Download complete', base);
-      }
-    } catch (e: any) {
-      // ⛔ A cancel is NOT a failure. Before this, pressing Cancel surfaced
-      // "Download failed: Aborted" — telling the user something broke when
-      // they had asked it to stop. Mirrors event.tsx, the master.
-      if (isDownloadCancelled(e) || downloadCancelledRef.current) {
-        showAlert('Download cancelled',
-          savedBatches > 0
-            ? `${savedBatches} of ${batches.length} ZIP${batches.length === 1 ? '' : 's'} saved before you cancelled.`
-            : 'Nothing was saved.');
-        return;
-      }
-      showAlert('Error', `Download failed: ${e?.message ?? 'unknown error'}`);
-    } finally {
-      // MUST clear both. Clearing only actionLoading left the progress dialog
-      // on screen for good once the ZIP finished.
-      setDownloadingBulk(false);
-      setZipBytes(null);
-    }
+    // ⭐ The one shared ZIP step (lib/zipDownload.ts, 2026-12-07, [universal-zip]
+    // — the user's "Yes" to steps 1–7): View + Retry, the background notification,
+    // the Android folder in the message, plain failure reasons, a 2-minute build wait.
+    await downloadZips({
+      slug, eventName, adminPhone: idPhone, perfTag: 'fmp',
+      cancelledRef: downloadCancelledRef, abortRef: zipAbortRef, taskRef: zipTaskRef,
+      onStart: () => setDownloadKind('zip'),
+      setBusy: setDownloadingBulk, setProgress: setDownloadProgress, setBytes: setZipBytes,
+      showAlert,
+      onFinished: exitDownloadMode,
+      onView: (retryable) => { requestUrls(retryable); setSkippedIds(retryable); setSkippedViewerVisible(true); },
+      retry: (retryable) => { doDownloadZip(retryable); },
+    }, ids);
   }
 
   // ⛔ THESE TWO HOOKS MUST STAY ABOVE THE EARLY RETURNS BELOW.
@@ -1409,6 +1308,14 @@ export default function MyPhotosScreen() {
         </View>
       )}
 
+      <SkippedPhotosViewer
+        visible={skippedViewerVisible}
+        photos={skippedIds.map(id => photos.find(p => p.id === id)).filter((p): p is Photo => !!p)
+          .map(p => ({ id: p.id, name: p.download_name ?? '', thumbUrl: photoUrls[p.id]?.thumbUrl ?? null }))}
+        retryCount={skippedIds.length}
+        onRetry={() => { setSkippedViewerVisible(false); doDownloadZip(skippedIds); }}
+        onClose={() => setSkippedViewerVisible(false)}
+      />
       {alertOverlay}
       {logoCover && <LogoScreen />}
     </SafeAreaView>

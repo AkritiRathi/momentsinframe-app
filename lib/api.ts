@@ -478,8 +478,11 @@ export async function getPhotoDownloadUrl(photoId: string, adminPhone?: string):
 // already running on the server. Without it the button could only be read
 // BETWEEN parts, so on the last part it did nothing at all (2026-10-18).
 // Pass a signal and expect an AbortError when the user cancels.
-export async function prepareZip(slug: string, photoIds: string[], adminPhone?: string, signal?: AbortSignal): Promise<{ zipUrl: string; filename: string; skippedIds?: string[]; missingIds?: string[]; unreadableIds?: string[]; error?: string }> {
-  return post(`/api/native/events/${slug}/prepare-zip`, { photoIds, ...(adminPhone ? { adminPhone } : {}) }, undefined, signal);
+// `ms` (2026-12-07, [universal-zip] decision f, the user's "Yes"): how long to
+// wait for the server to build one ZIP — the shared ZIP step (lib/zipDownload.ts)
+// passes 2 minutes; left out = the usual 15 seconds.
+export async function prepareZip(slug: string, photoIds: string[], adminPhone?: string, signal?: AbortSignal, ms?: number): Promise<{ zipUrl: string; filename: string; skippedIds?: string[]; missingIds?: string[]; unreadableIds?: string[]; error?: string }> {
+  return post(`/api/native/events/${slug}/prepare-zip`, { photoIds, ...(adminPhone ? { adminPhone } : {}) }, ms, signal);
 }
 
 // ⭐ The order of a ZIP download (2026-12-07, the user: "I want Part 1 to have

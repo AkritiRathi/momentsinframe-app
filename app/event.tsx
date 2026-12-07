@@ -17,6 +17,7 @@ import * as SecureStore from 'expo-secure-store';
 import RNFetchBlob from 'react-native-blob-util';
 import { GestureDetector, Gesture, GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
 import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
+import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, runOnJS } from 'react-native-reanimated';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 let BackgroundUpload: { startService: (t: string, d: string) => Promise<void>; updateService: (t: string, d: string, p: number, m: number) => Promise<void>; stopService: () => Promise<void>; isRunning: () => boolean } | null = null;
@@ -884,15 +885,18 @@ type PhotoThumbProps = {
 const PhotoThumb = memo(forwardRef<View, PhotoThumbProps>(function PhotoThumb({
   photoId, photoIndex, section, thumbUrl, isSelected, isNew, isReported, selectMode, deleteMode, onPress, onLongPress,
 }, ref) {
+  const pulseRef = useRef<PulseHandle>(null);
   return (
     <TouchableOpacity
       ref={ref as any}
       style={styles.thumb}
       onPress={() => onPress(photoId, photoIndex, section)}
-      onLongPress={() => onLongPress(photoId)}
+      onLongPress={() => { if (!selectMode && !deleteMode) pulseRef.current?.pulse(); onLongPress(photoId); }}
       delayLongPress={350}
       activeOpacity={0.85}
     >
+      {/* ⭐ Long-press pulse (2026-12-08, components/LongPressPulse.tsx) — visual only. */}
+      <LongPressPulse ref={pulseRef}>
       {thumbUrl
         ? <ExpoImage source={{ uri: thumbUrl }} style={styles.thumbImage} contentFit="cover" cachePolicy="memory-disk" recyclingKey={photoId} onLoadStart={() => perfView.thumbStart(thumbUrl)} onLoad={() => perfView.thumbLoaded(thumbUrl)} /* ⏱ PERF */ />
         : <View style={styles.thumbSkeleton} />
@@ -908,6 +912,7 @@ const PhotoThumb = memo(forwardRef<View, PhotoThumbProps>(function PhotoThumb({
           {isSelected && <Text style={styles.checkboxTick}>✓</Text>}
         </View>
       )}
+      </LongPressPulse>
     </TouchableOpacity>
   );
 }));
@@ -1377,7 +1382,7 @@ export default function EventScreen() {
         return true;
       }
       if (selectMode || deleteMode) {
-        exitSelectMode();
+        cancelSelectMode();
         return true;
       }
       BackHandler.exitApp();
@@ -1760,6 +1765,11 @@ export default function EventScreen() {
   const handleThumbLongPress = useCallback((photoId: string) => {
     if (!selectMode && !deleteMode) {
       pressOpenedSelectRef.current = true;
+      // Fix C (2026-12-08): a long press that flows straight into a drag must start
+      // from THIS photo, never from an older saved selection — so the drag handlers
+      // know at once that selecting has started and what is selected.
+      selectionActiveRef.current = true;
+      committedSelectionRef.current = new Set([photoId]);
       setSelectMode(true);
       setDeleteMode(false);
       setAnchorForPhoto(photoId);
@@ -1784,10 +1794,34 @@ export default function EventScreen() {
     }
   }
 
+  // ⭐ CANCEL: REFRESH ONLY IF PHOTOS CHANGED (2026-12-08). The user's reason for the
+  // refresh: "photos might be uploaded or deleted between the select mode" → "Yes for
+  // all 3 screens including the Event screen". Cancel leaves select mode and stays in
+  // place, then quietly asks the server for the list: a photo added or removed → the
+  // NORMAL refresh (back to the top — the decided design, project_event_refresh.md);
+  // nothing changed → nothing moves. Never while selecting again / the full-screen
+  // photo is open (the next refresh catches up). No connection → nothing happens.
+  async function cancelSelectMode() {
+    const shown = new Set([...photos, ...otherPhotos].map(p => p.id));
+    exitSelectMode(true);
+    try {
+      const data = await getEventPhotos(slug, params.adminPhone || undefined, userMobileRef.current ?? undefined);
+      if (!data || data.error) return;
+      const now: string[] = [...(data.photos ?? []), ...(data.otherPhotos ?? [])].map((p: { id: string }) => p.id);
+      const changed = data.event?.isBlocked === true || now.length !== shown.size || now.some(id => !shown.has(id));
+      if (!changed) return;
+      if (refreshBlockedRef.current || preparingUploadRef.current) return;
+      flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+      scrollOffsetRef.current = 0;
+      loadPhotos();
+    } catch { /* no connection: stay as it is */ }
+  }
+
   function exitSelectMode(skipLoad = false) {
     setSelectMode(false);
     setDeleteMode(false);
     setSelected(new Set());
+    committedSelectionRef.current = new Set(); // fix C: no old selection carried over
     selectBarStickyRef.current = false;
     setSelectBarSticky(false);
     setMyUploadsFilter(false);
@@ -1805,6 +1839,11 @@ export default function EventScreen() {
   }
 
   function updateSectionPositions() {
+    // Fix B (2026-12-08): start empty, so a heading or bar no longer in the list
+    // (e.g. the Other Photos Gallery gone) cannot be pinned from an old position.
+    mainHeaderY.current = null;
+    otherHeaderY.current = null;
+    selectBarYRef.current = null;
     // Where the list itself has drawn each item (listPositions, 2026-12-08).
     const items = listDataRef.current;
     const pos = listPositions(items);
@@ -2990,6 +3029,10 @@ export default function EventScreen() {
       items.push({ type: 'my_uploads_empty', key: 'my_uploads_empty' });
     }
 
+    // Fix A (2026-12-08): the drag lookup's copy of the list changes in the SAME render
+    // as the list (as Guest Uploads / Find My Photos) — not a moment later in an effect,
+    // when the old items would pair with the new row positions.
+    listDataRef.current = items;
     return { listData: items, stickyIndices: sticky, orderedMain, orderedOther: otherList };
   }, [photos, otherPhotos, selectMode, deleteMode, daysLeft, totalPhotos, loading, userMobile, isAdmin, sortOrder, groupByDate, myUploadsFilter, photographersPhotos, reportMarks]);
 
@@ -3118,7 +3161,7 @@ export default function EventScreen() {
             <Pressable style={styles.selBtn} onPress={() => selectGroup(deletablePhotos, !allSelected)}>
               <Text style={styles.selBtnText}>Select all</Text>
             </Pressable>
-            <Pressable style={styles.selBtn} onPress={() => exitSelectMode()}>
+            <Pressable style={styles.selBtn} onPress={() => { void cancelSelectMode(); }}>
               <Text style={styles.selBtnText}>Cancel</Text>
             </Pressable>
             <Pressable style={[styles.selBtn, { opacity: selected.size === 0 ? 0.4 : 1 }]} disabled={selected.size === 0} onPress={handleBulkDelete}>
@@ -3136,7 +3179,7 @@ export default function EventScreen() {
           <Pressable style={styles.selBtn} onPress={() => selectGroup(deletablePhotos, !allSelected)}>
             <Text style={styles.selBtnText}>Select all</Text>
           </Pressable>
-          <Pressable style={styles.selBtn} onPress={() => exitSelectMode()}>
+          <Pressable style={styles.selBtn} onPress={() => { void cancelSelectMode(); }}>
             <Text style={styles.selBtnText}>Cancel</Text>
           </Pressable>
           <Pressable style={[styles.selBtn, { opacity: selected.size === 0 ? 0.4 : 1 }]} disabled={selected.size === 0} onPress={() => requestAppPermission('gallery', handleBulkDownload, userMobile ?? params.adminPhone ?? null)}>

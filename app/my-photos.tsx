@@ -13,6 +13,7 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-g
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, runOnJS } from 'react-native-reanimated';
 import { FlashList, FlashListRef } from '@shopify/flash-list';
 import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
+import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as SecureStore from 'expo-secure-store';
@@ -87,15 +88,18 @@ type ThumbProps = {
 const Thumb = memo(forwardRef<View, ThumbProps>(function Thumb(
   { id, thumbUrl, isSelected, isReported, downloadMode, onPress, onLongPress }, ref
 ) {
+  const pulseRef = useRef<PulseHandle>(null);
   return (
     <TouchableOpacity
       ref={ref as any}
       style={styles.thumb}
       activeOpacity={0.85}
       onPress={onPress}
-      onLongPress={onLongPress}
+      onLongPress={() => { if (!downloadMode) pulseRef.current?.pulse(); onLongPress(); }}
       delayLongPress={350}
     >
+      {/* ⭐ Long-press pulse (2026-12-08, components/LongPressPulse.tsx) — visual only. */}
+      <LongPressPulse ref={pulseRef}>
       {thumbUrl
         ? <ExpoImage source={{ uri: thumbUrl }} style={{ width: THUMB_SIZE, height: THUMB_SIZE }} contentFit="cover" recyclingKey={id} onLoadStart={() => perfView.thumbStart(thumbUrl)} onLoad={() => perfView.thumbLoaded(thumbUrl)} /* ⏱ PERF */ />
         : <View style={styles.thumbPlaceholder}><ActivityIndicator color={Colors.accent} /></View>
@@ -106,6 +110,7 @@ const Thumb = memo(forwardRef<View, ThumbProps>(function Thumb(
           {isSelected && <Text style={styles.checkboxTick}>✓</Text>}
         </View>
       )}
+      </LongPressPulse>
     </TouchableOpacity>
   );
 }));
@@ -540,6 +545,10 @@ export default function MyPhotosScreen() {
   function handleThumbLongPress(id: string) {
     if (!downloadMode) {
       pressOpenedSelectRef.current = true;
+      // Fix C (2026-12-08): a long press that flows straight into a drag must start
+      // from THIS photo, never from an older saved selection — so the drag handlers
+      // know at once that selecting has started and what is selected.
+      selectionActiveRef.current = true;
       setDownloadMode(true);
       setAnchorForPhoto(id);
       setSelected(new Set([id]));
@@ -618,7 +627,13 @@ export default function MyPhotosScreen() {
       getArea: () => {
         const l = flatListLayoutRef.current;
         if (!l.h) return null;
-        return { top: l.y, bottom: l.y + l.h };
+        // Fix D (2026-12-08): the top zone starts BELOW the pinned gallery heading
+        // (as the Event screen leaves out its pinned bar).
+        // Its height comes from the screen's ONE height rule (estimatedHeight).
+        const items = listDataRef.current;
+        const head = pinnedHeaderKeyRef.current ? items.find(i => i.key === pinnedHeaderKeyRef.current) : undefined;
+        const pinned = head ? estimatedHeight(head, measuredByType(items)) : 0;
+        return { top: l.y + pinned, bottom: l.y + l.h };
       },
       getOffset: () => scrollOffsetRef.current,
       getMaxOffset: () => contentHeightRef.current - flatListLayoutRef.current.h,
@@ -682,6 +697,36 @@ export default function MyPhotosScreen() {
       setLightboxBusy(null);
       setActionLoading(false);
     }
+  }
+
+  // ⭐ CANCEL: REFRESH ONLY IF PHOTOS CHANGED (2026-12-08). The user's reason for the
+  // refresh: "photos might be uploaded or deleted between the select mode" → "Yes for
+  // all 3 screens including the Event screen". Cancel leaves select mode and stays in
+  // place, then quietly asks the server for the list: a photo added or removed → the
+  // NORMAL refresh (back to the top — the decided design, project_event_refresh.md);
+  // nothing changed → nothing moves. Never while selecting again / the full-screen
+  // photo is open (the next refresh catches up). No connection → nothing happens.
+  // Here the list is your saved results (reopening asks the server again; a new
+  // face search runs only if new photos were scanned, and it is not counted in
+  // the 20-an-hour limit — onealbum-trial find-my-photos route, `open`).
+  async function cancelWithCheck() {
+    const shown = new Set([...photos, ...otherPhotos].map(p => p.id));
+    exitDownloadMode();
+    try {
+      const res = await findMyPhotosOpen(slug);
+      if (!res || res.error || res.needsSelfie) return;
+      const main = (res.photos ?? []) as Photo[];
+      const other = (res.otherPhotos ?? []) as Photo[];
+      const now = [...main, ...other].map(p => p.id);
+      const changed = now.length !== shown.size || now.some(id => !shown.has(id));
+      if (!changed || selectionActiveRef.current || lightboxVisibleRef.current) return;
+      // The normal refresh: the new list, from the top.
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      scrollOffsetRef.current = 0;
+      setPhotos(main);
+      setOtherPhotos(other);
+      if (now.length > 0) requestUrls(now.slice(0, 60));
+    } catch { /* no connection: stay as it is */ }
   }
 
   function exitDownloadMode() {
@@ -1187,7 +1232,7 @@ export default function MyPhotosScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: Colors.background }}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => { if (downloadMode) { exitDownloadMode(); return; } router.back(); }}>
+        <TouchableOpacity onPress={() => { if (downloadMode) { void cancelWithCheck(); return; } router.back(); }}>
           <Text style={styles.backText}>←</Text>
         </TouchableOpacity>
         <View style={{ alignItems: 'center' }}>
@@ -1236,7 +1281,7 @@ export default function MyPhotosScreen() {
                 <Pressable style={styles.selBtn} onPress={() => allSelected ? deselectAll() : selectAll()}>
                   <Text style={styles.selBtnText}>Select all</Text>
                 </Pressable>
-                <Pressable style={styles.selBtn} onPress={exitDownloadMode}>
+                <Pressable style={styles.selBtn} onPress={() => { void cancelWithCheck(); }}>
                   <Text style={styles.selBtnText}>Cancel</Text>
                 </Pressable>
                 <Pressable

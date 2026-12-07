@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView, Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
 import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
+import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
 import { Colors } from '../constants/colors';
 import PhotoLightbox, { type LightboxBusy } from '../components/PhotoLightbox';
 import { useAlert } from '../lib/useAlert';
@@ -90,6 +91,8 @@ export default function RecycleBinScreen() {
   // opened select mode keeps SELECTING (as the Event screen's pressOpenedSelectRef);
   // without it the photo just ticked by the long press was unticked.
   const pressOpenedRef = useRef(false);
+  // Long-press pulse handles, one per photo tile (2026-12-08, components/LongPressPulse.tsx).
+  const pulseRefs = useRef(new Map<string, PulseHandle>());
 
   // The photo under the finger: the grid is plain 3 columns of equal squares.
   const indexAtPoint = (absX: number, absY: number): number | null => {
@@ -397,8 +400,10 @@ export default function RecycleBinScreen() {
                   style={{ width: cell, height: cell, padding: 1 }}
                   onPress={() => (selectMode ? (mine && toggle(item.id)) : setViewerIndex(index))}
                   onPressIn={() => { pressOpenedRef.current = false; }}
-                  onLongPress={() => { if (!selectMode && mine) { pressOpenedRef.current = true; setSelectMode(true); toggle(item.id); } }}
+                  onLongPress={() => { if (!selectMode && mine) { pulseRefs.current.get(item.id)?.pulse(); pressOpenedRef.current = true; setSelectMode(true); toggle(item.id); } }}
                 >
+                  {/* ⭐ Long-press pulse (2026-12-08) — visual only. */}
+                  <LongPressPulse ref={r => { if (r) pulseRefs.current.set(item.id, r); else pulseRefs.current.delete(item.id); }}>
                   <Image source={{ uri: item.thumbUrl ?? item.displayUrl }} style={[styles.thumb, isSel && styles.thumbSelected]} />
                   {/* Bottom-left, stacked: "Deleted by …" just above "N days
                       left" (the user, 2026-11-01). */}
@@ -439,6 +444,7 @@ export default function RecycleBinScreen() {
                       <Text style={styles.byText}>From Admin</Text>
                     </View>
                   )}
+                  </LongPressPulse>
                 </TouchableOpacity>
               );
             }}

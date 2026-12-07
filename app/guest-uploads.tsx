@@ -8,6 +8,7 @@ import { Image as ExpoImage } from 'expo-image';
 import LogoScreen, { useLogoCover } from '../components/LogoScreen';
 import { FlashList, FlashListRef } from '@shopify/flash-list';
 import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
+import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
 import {
   Gesture, GestureDetector, GestureHandlerRootView,
 } from 'react-native-gesture-handler';
@@ -106,15 +107,18 @@ type ThumbProps = {
 const PhotoThumb = memo(forwardRef<View, ThumbProps>(function PhotoThumb({
   photoId, flatIndex, thumbUrl, isSelected, isReported, mode, onPress, onLongPress,
 }, ref) {
+  const pulseRef = useRef<PulseHandle>(null);
   return (
     <TouchableOpacity
       ref={ref as any}
       style={styles.thumb}
       onPress={() => onPress(photoId, flatIndex)}
-      onLongPress={() => onLongPress(photoId)}
+      onLongPress={() => { if (mode === 'normal') pulseRef.current?.pulse(); onLongPress(photoId); }}
       delayLongPress={350}
       activeOpacity={0.85}
     >
+      {/* ⭐ Long-press pulse (2026-12-08, components/LongPressPulse.tsx) — visual only. */}
+      <LongPressPulse ref={pulseRef}>
       {thumbUrl
         ? <ExpoImage source={{ uri: thumbUrl }} style={styles.thumbImage} contentFit="cover" cachePolicy="memory-disk" recyclingKey={photoId} onLoadStart={() => perfView.thumbStart(thumbUrl)} onLoad={() => perfView.thumbLoaded(thumbUrl)} /* ⏱ PERF */ />
         : <View style={styles.thumbSkeleton} />
@@ -125,6 +129,7 @@ const PhotoThumb = memo(forwardRef<View, ThumbProps>(function PhotoThumb({
           {isSelected && <Text style={styles.checkboxTick}>✓</Text>}
         </View>
       )}
+      </LongPressPulse>
     </TouchableOpacity>
   );
 }));
@@ -338,6 +343,16 @@ export default function GuestUploadsScreen() {
   // The lightbox's loading flag (it hides the ‹ › arrows while a photo loads)
   // is now set by the shared viewer's onLoadingChange.
 
+  // Unknown User: the photos with no uploader any more (2026-12-02). The NAME is
+  // checked too: a viewer who is a plain guest gets everyone else's photos without
+  // a number, and Delete Account sets exactly this name (onealbum-trial
+  // users/delete/route.ts). One rule, used by the load and the Cancel check.
+  function isThisGuests(p: { uploaded_by_mobile?: string | null; uploaded_by_name?: string | null }): boolean {
+    return unknownUser
+      ? p.uploaded_by_mobile == null && p.uploaded_by_name === 'Unknown User'
+      : p.uploaded_by_mobile === guest.mobile;
+  }
+
   async function fetchPhotos(): Promise<number> {
     setLoading(true);
     // ⭐ The loading circle replaces the list, so it comes back at the top: the
@@ -362,13 +377,7 @@ export default function GuestUploadsScreen() {
       // A Photographer's photos event keeps the server's order (the
       // photographer's file-name order); every other event: by date, as before.
       const forGuest = (rows: Row[]) => {
-        // Unknown User: the photos with no uploader any more (2026-12-02). The
-        // NAME is checked too: a viewer who is a plain guest gets everyone
-        // else's photos without a number, and Delete Account sets exactly
-        // this name (onealbum-trial users/delete/route.ts).
-        const own = rows.filter(p => (unknownUser
-          ? p.uploaded_by_mobile == null && p.uploaded_by_name === 'Unknown User'
-          : p.uploaded_by_mobile === guest.mobile));
+        const own = rows.filter(isThisGuests);
         return pp ? own : own.sort(byDate);
       };
 
@@ -618,10 +627,35 @@ export default function GuestUploadsScreen() {
     }
   }
 
+  // ⭐ CANCEL: REFRESH ONLY IF PHOTOS CHANGED (2026-12-08). The user's reason for the
+  // refresh: "photos might be uploaded or deleted between the select mode" → "Yes for
+  // all 3 screens including the Event screen". Cancel leaves select mode and stays in
+  // place, then quietly asks the server for the list: a photo added or removed → the
+  // NORMAL refresh (back to the top — the decided design, project_event_refresh.md);
+  // nothing changed → nothing moves. Never while selecting again / the full-screen
+  // photo is open (the next refresh catches up). No connection → nothing happens.
+  // The full-screen photo, live (a refresh never runs under it).
+  const lightboxOpenRef = useRef(false);
+  lightboxOpenRef.current = lightboxVisible;
+  async function cancelWithCheck() {
+    const shown = new Set(photos.map(p => p.id));
+    cancelMode();
+    try {
+      const data = await getEventPhotos(eventSlug, adminPhone);
+      if (!data || data.error) return;
+      const now: string[] = [...(data.photos ?? []), ...(data.otherPhotos ?? [])]
+        .filter(isThisGuests).map((p: { id: string }) => p.id);
+      const changed = now.length !== shown.size || now.some(id => !shown.has(id));
+      if (!changed || selectionActiveRef.current || lightboxOpenRef.current) return;
+      void fetchPhotos();
+    } catch { /* no connection: stay as it is */ }
+  }
+
   function cancelMode() {
     setMode('normal');
     setSelected(new Set());
     longPressAnchorRef.current = null;
+    committedSelectionRef.current = new Set(); // fix C (2026-12-08): no old selection carried over
   }
 
   function getPhotoIndexAtPosition(absX: number, absY: number): number | null {
@@ -784,6 +818,11 @@ export default function GuestUploadsScreen() {
   const handleThumbLongPress = useCallback((photoId: string) => {
     if (mode === 'normal') {
       pressOpenedSelectRef.current = true;
+      // Fix C (2026-12-08): a long press that flows straight into a drag must start
+      // from THIS photo, never from an older saved selection — so the drag handlers
+      // know at once that selecting has started and what is selected.
+      selectionActiveRef.current = true;
+      committedSelectionRef.current = new Set([photoId]);
       setMode('download');
       setAnchorForPhoto(photoId);
       toggleSelect(photoId);
@@ -1053,7 +1092,7 @@ export default function GuestUploadsScreen() {
           <Pressable style={styles.selBtn} onPress={selectAll}>
             <Text style={styles.selBtnText}>Select all</Text>
           </Pressable>
-          <Pressable style={styles.selBtn} onPress={cancelMode}>
+          <Pressable style={styles.selBtn} onPress={() => { void cancelWithCheck(); }}>
             <Text style={styles.selBtnText}>Cancel</Text>
           </Pressable>
           {/* ⛔ NO INLINE SPINNER HERE. Downloads used to swap this button for a
@@ -1251,7 +1290,7 @@ export default function GuestUploadsScreen() {
             <View style={styles.eventHeaderTopRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <TouchableOpacity onPress={() => {
-                  if (mode !== 'normal') { cancelMode(); return; }
+                  if (mode !== 'normal') { void cancelWithCheck(); return; }
                   router.back();
                 }}>
                   <Text style={styles.backText}>←</Text>

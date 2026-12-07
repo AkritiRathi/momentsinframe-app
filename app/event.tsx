@@ -2,6 +2,7 @@ import {
   View, Text, TouchableOpacity, Pressable, StyleSheet, Image, FlatList,
   Modal, ActivityIndicator, Dimensions,
   Platform, BackHandler, AppState, RefreshControl, Alert, Switch,
+  StyleProp, ViewStyle,
 } from 'react-native';
 import { NavRow, ExpandRow, SubRow, SettingsHeader, SETTINGS_PAGE_MARGIN, rowStyles } from '../components/SettingsRows';
 import PhotoActionRow from '../components/PhotoActionRow';
@@ -15,6 +16,7 @@ import * as MediaLibrary from 'expo-media-library';
 import * as SecureStore from 'expo-secure-store';
 import RNFetchBlob from 'react-native-blob-util';
 import { GestureDetector, Gesture, GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
+import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, runOnJS } from 'react-native-reanimated';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 let BackgroundUpload: { startService: (t: string, d: string) => Promise<void>; updateService: (t: string, d: string, p: number, m: number) => Promise<void>; stopService: () => Promise<void>; isRunning: () => boolean } | null = null;
@@ -1048,6 +1050,8 @@ export default function EventScreen() {
   const stickySectionRef = useRef<'main' | 'other' | null>(null);
   const selectBarStickyRef = useRef(false);
   const [selectBarHeight, setSelectBarHeight] = useState(0);
+  // The pinned bar's height for the scroll handler (state is not current there).
+  const selectBarHeightRef = useRef(0);
   const mainHeaderY = useRef<number | null>(null);
   const otherHeaderY = useRef<number | null>(null);
   const selectBarYRef = useRef<number | null>(null);
@@ -1056,7 +1060,8 @@ export default function EventScreen() {
   const listDataRef = useRef<ListItem[]>([]);
   // Drag-to-select
   const scrollOffsetRef = useRef(0);
-  const flatListLayoutRef = useRef({ x: 0, y: 0 });
+  const flatListLayoutRef = useRef({ x: 0, y: 0, h: 0 });
+  const contentHeightRef = useRef(0); // the list's full height (scroll while dragging)
   const flatListContainerRef = useRef<any>(null);
   const dragAnchorIndexRef = useRef<number | null>(null);
   const dragModeRef = useRef<'select' | 'deselect' | null>(null);
@@ -1513,6 +1518,68 @@ export default function EventScreen() {
     });
   }
 
+  // ⭐ ONE HEIGHT RULE (2026-12-08, the user: "check for all screens so we do not have to
+  // do this change again"): EVERY sum of list heights on this screen goes through
+  // estimatedHeight — a piece not drawn yet is never 0. The memory audit fails if a
+  // sum here reads the measured heights any other way (reference_memory_forensics.py).
+  // A piece not drawn yet: a photo row is one photo row; the select bar (which takes
+  // the Delete / Download row's place) is the height of the pinned bar or of that row
+  // — it was this bar, never drawn when Download Photos was tapped on the PINNED row
+  // while scrolled down, counted as 0, that picked the photo one row too low (test 2,
+  // 2026-12-08); anything else is the height of one of its kind already measured.
+  function estimatedHeight(item: ListItem, measured: Record<string, number>): number {
+    const h = accumulatedHeights.current[item.key];
+    if (h !== undefined) return h;
+    if (item.type === 'photo_row') return THUMB_SIZE + GAP;
+    if (item.type === 'select_bar' || item.type === 'select_photos_btn') {
+      if (selectBarHeightRef.current > 0) return selectBarHeightRef.current;
+      const other = measured[item.type === 'select_bar' ? 'select_photos_btn' : 'select_bar'];
+      if (other !== undefined) return other;
+      return 56;
+    }
+    if (measured[item.type] !== undefined) return measured[item.type];
+    return item.type === 'date_header' ? 40 : 64;
+  }
+  function measuredByType(items: ListItem[]): Record<string, number> {
+    const m: Record<string, number> = {};
+    for (const it of items) {
+      const h = accumulatedHeights.current[it.key];
+      if (h !== undefined && m[it.type] === undefined) m[it.type] = h;
+    }
+    return m;
+  }
+
+  // ⭐ ROW POSITIONS FROM THE LIST ITSELF (2026-12-08, the user's "Yes" after the
+  // online check: the iPhone and Samsung galleries ask the grid which photo is under
+  // the finger — UICollectionView indexPathForItem(at:), RecyclerView
+  // findChildViewUnder — they never add up heights). FlashList 2 knows where it has
+  // drawn, or will draw, every item (getLayout; position on the scroll = its y +
+  // getFirstItemOffset, the same sum its own scrollToIndex uses), so the answer always
+  // matches the screen — also after the list changed shape (Delete mode hiding
+  // photos, My uploads, new photos). estimatedHeight is only the backup for a moment
+  // the list has no position yet. Stops once past untilY.
+  function listPositions(items: ListItem[], untilY = Infinity): { y: number; h: number }[] {
+    const list = flatListRef.current as unknown as {
+      getLayout?: (i: number) => { y: number; height: number } | undefined;
+      getFirstItemOffset?: () => number;
+    } | null;
+    const first = list?.getFirstItemOffset?.() ?? 0;
+    const measured = measuredByType(items);
+    const out: { y: number; h: number }[] = [];
+    let run = 0;
+    for (let i = 0; i < items.length; i++) {
+      let l: { y: number; height: number } | undefined;
+      try { l = list?.getLayout?.(i); } catch { l = undefined; }
+      const pos = l && Number.isFinite(l.y) && Number.isFinite(l.height) && l.height > 0
+        ? { y: first + l.y, h: l.height }
+        : { y: run, h: estimatedHeight(items[i], measured) };
+      out.push(pos);
+      run = pos.y + pos.h;
+      if (pos.y > untilY) break;
+    }
+    return out;
+  }
+
   function getPhotoIndexAtPosition(absX: number, absY: number): number | null {
     if (!selectionActiveRef.current) return null;
 
@@ -1520,18 +1587,18 @@ export default function EventScreen() {
     const contentX = absX - flatListLayoutRef.current.x;
     const col = Math.min(Math.max(Math.floor(contentX / (THUMB_SIZE + GAP)), 0), 2);
 
-    let cumY = 0;
     let photoFlatIndex = 0;
-
-    for (const item of listDataRef.current) {
-      const h = accumulatedHeights.current[item.key] ?? (item.type === 'photo_row' ? THUMB_SIZE + GAP : 0);
+    const items = listDataRef.current;
+    // Where the list itself has drawn each row (listPositions, 2026-12-08).
+    const pos = listPositions(items, fingerContentY);
+    for (let i = 0; i < pos.length; i++) {
+      const item = items[i];
       if (item.type === 'photo_row') {
-        if (fingerContentY >= cumY && fingerContentY < cumY + h) {
+        if (fingerContentY >= pos[i].y && fingerContentY < pos[i].y + pos[i].h) {
           return Math.min(photoFlatIndex + col, photoFlatIndex + item.photos.length - 1);
         }
         photoFlatIndex += item.photos.length;
       }
-      cumY += h;
     }
     return null;
   }
@@ -1575,10 +1642,12 @@ export default function EventScreen() {
     dragAnchorIndexRef.current = index;
     dragModeRef.current = mode;
     applyDragRange(index, index, mode);
+    autoScrollRef.current?.move(absX, absY);
   }, [selected]);
 
   const onDragUpdate = useCallback((absX: number, absY: number) => {
     if (!selectionActiveRef.current) return;
+    autoScrollRef.current?.move(absX, absY);
     const currentIndex = getPhotoIndexAtPosition(absX, absY);
     if (currentIndex === null) return;
     if (dragAnchorIndexRef.current === null) {
@@ -1596,7 +1665,8 @@ export default function EventScreen() {
     dragAnchorIndexRef.current = null;
     dragModeRef.current = null;
     pressOpenedSelectRef.current = false;
-      }, []);
+        autoScrollRef.current?.stop();
+  }, []);
 
   const dragGesture = useMemo(() => Gesture.Pan()
     // Always enabled. Gesture handlers are chosen when the finger lands, so
@@ -1611,6 +1681,31 @@ export default function EventScreen() {
     .onUpdate((e) => { 'worklet'; runOnJS(onDragUpdate)(e.absoluteX, e.absoluteY); })
     .onFinalize(() => { 'worklet'; runOnJS(onDragEnd)(); })
   , [selectMode, deleteMode, onDragStart, onDragUpdate, onDragEnd]);
+
+  // ⭐ 2026-12-08 ([event-scroll-change] point 5, the user's "Yes"): scroll
+  // while dragging — the ONE shared piece, lib/dragAutoScroll.ts. Started by the
+  // drag handlers above, stopped when the drag ends; no gesture setting changes.
+  const autoScrollRef = useRef<DragAutoScroll | null>(null);
+  if (!autoScrollRef.current) {
+    autoScrollRef.current = createDragAutoScroll({
+      getArea: () => {
+        const l = flatListLayoutRef.current;
+        if (!l.h) return null;
+        return { top: l.y + (selectBarStickyRef.current ? selectBarHeightRef.current : 0), bottom: l.y + l.h };
+      },
+      getOffset: () => scrollOffsetRef.current,
+      getMaxOffset: () => contentHeightRef.current - flatListLayoutRef.current.h,
+      scrollTo: (offset) => {
+        scrollOffsetRef.current = offset;
+        flatListRef.current?.scrollToOffset({ offset, animated: false });
+      },
+      onScrolled: (x, y) => onDragUpdate(x, y),
+    });
+  }
+  useEffect(() => () => { autoScrollRef.current?.stop(); }, []);
+  // Review fix 4 (2026-12-08): leaving select mode stops any scrolling at once,
+  // even if a finger is still held at the edge.
+  useEffect(() => { if (!selectMode && !deleteMode) autoScrollRef.current?.stop(); }, [selectMode, deleteMode]);
 
   function selectGroup(items: Photo[], on: boolean) {
     setSelected(prev => {
@@ -1693,6 +1788,7 @@ export default function EventScreen() {
     setSelectMode(false);
     setDeleteMode(false);
     setSelected(new Set());
+    selectBarStickyRef.current = false;
     setSelectBarSticky(false);
     setMyUploadsFilter(false);
     setStickySection(null);
@@ -1709,8 +1805,12 @@ export default function EventScreen() {
   }
 
   function updateSectionPositions() {
-    let y = 0;
-    for (const item of listDataRef.current) {
+    // Where the list itself has drawn each item (listPositions, 2026-12-08).
+    const items = listDataRef.current;
+    const pos = listPositions(items);
+    for (let i = 0; i < pos.length; i++) {
+      const item = items[i];
+      const y = pos[i].y;
       // The select bar takes the Delete / Download row's place, so before the
       // bar exists (the moment of a long press) that row's place is its place.
       if (item.type === 'select_bar' || item.type === 'select_photos_btn') selectBarYRef.current = y;
@@ -1718,11 +1818,26 @@ export default function EventScreen() {
         if (item.section === 'main') mainHeaderY.current = y;
         else otherHeaderY.current = y;
       }
-      y += accumulatedHeights.current[item.key] ?? (item.type === 'photo_row' ? THUMB_SIZE + GAP : 0);
     }
     // Positions changed (e.g. the bar just appeared): re-check, so the bar is
     // right before the first scroll too.
     syncSelectBarSticky();
+    // Review fix 3 (2026-12-08): and the pinned gallery heading — after a Delete or
+    // a pull-to-refresh it came back only once the list was moved.
+    syncStickySection();
+  }
+
+  function syncStickySection() {
+    // ⭐ 2026-12-08 ([event-scroll-change] point 1): with the Delete / Download
+    // row pinned on top, a heading counts as reached at the row's lower edge.
+    const top = scrollOffsetRef.current + (selectBarStickyRef.current ? selectBarHeightRef.current : 0);
+    let next: 'main' | 'other' | null = null;
+    if (otherHeaderY.current !== null && top >= otherHeaderY.current) next = 'other';
+    else if (mainHeaderY.current !== null && top >= mainHeaderY.current) next = 'main';
+    if (stickySectionRef.current !== next) {
+      stickySectionRef.current = next;
+      setStickySection(next);
+    }
   }
 
   const handleScroll = useCallback((e: any) => {
@@ -1731,14 +1846,7 @@ export default function EventScreen() {
     setShowScrollTop(y > 300);
 
     syncSelectBarSticky();
-
-    let next: 'main' | 'other' | null = null;
-    if (otherHeaderY.current !== null && y >= otherHeaderY.current) next = 'other';
-    else if (mainHeaderY.current !== null && y >= mainHeaderY.current) next = 'main';
-    if (stickySectionRef.current !== next) {
-      stickySectionRef.current = next;
-      setStickySection(next);
-    }
+    syncStickySection();
   }, [selectMode, deleteMode]);
 
   async function handleUpload(
@@ -2979,6 +3087,28 @@ export default function EventScreen() {
     updateSectionPositions();
   }, [listData]);
 
+  // ⭐ The shared photo-screen button row (components/PhotoActionRow.tsx,
+  // 2026-11-10) — the same on Guest Uploads and Find My Photos. Drawn in the
+  // list AND, once scrolled past, pinned on top (2026-12-08, [event-scroll-change]).
+  function renderActionRow(style?: StyleProp<ViewStyle>) {
+    return (
+      <PhotoActionRow
+        style={style}
+        left={{
+          label: 'Delete Photos',
+          disabled: bgUploading || !canDelete || totalPhotos === 0,
+          onPress: () => { if (!bgUploading && canDelete && totalPhotos > 0) { setDeleteMode(true); setSelectMode(false); } },
+        }}
+        right={{
+          label: 'Download Photos',
+          dim: bgUploading,
+          disabled: totalPhotos === 0,
+          onPress: () => { if (!bgUploading && totalPhotos > 0) { setSelectMode(true); setDeleteMode(false); } },
+        }}
+      />
+    );
+  }
+
   function renderSelectBar() {
     if (deleteMode) {
       return (
@@ -3218,23 +3348,13 @@ export default function EventScreen() {
         );
 
       case 'select_photos_btn':
+        // ⭐ 2026-12-08 ([event-scroll-change] point 1, the user's "Yes"): the row
+        // stays pinned on top once scrolled past (its pinned copy is drawn above the
+        // list); this one is hidden meanwhile so it never shows twice.
         return (
-          // ⭐ The shared photo-screen button row (components/PhotoActionRow.tsx,
-          // 2026-11-10) — the same on Guest Uploads and Find My Photos.
-          <PhotoActionRow
-            style={{ paddingTop: 0 }}
-            left={{
-              label: 'Delete Photos',
-              disabled: bgUploading || !canDelete || totalPhotos === 0,
-              onPress: () => { if (!bgUploading && canDelete && totalPhotos > 0) { setDeleteMode(true); setSelectMode(false); } },
-            }}
-            right={{
-              label: 'Download Photos',
-              dim: bgUploading,
-              disabled: totalPhotos === 0,
-              onPress: () => { if (!bgUploading && totalPhotos > 0) { setSelectMode(true); setDeleteMode(false); } },
-            }}
-          />
+          <View style={{ opacity: selectBarSticky ? 0 : 1 }}>
+            {renderActionRow({ paddingTop: 0 })}
+          </View>
         );
 
       case 'select_bar':
@@ -3685,7 +3805,7 @@ export default function EventScreen() {
         ref={flatListContainerRef}
         onLayout={() => {
           flatListContainerRef.current?.measure((_x: number, _y: number, _w: number, _h: number, pageX: number, pageY: number) => {
-            flatListLayoutRef.current = { x: pageX, y: pageY };
+            flatListLayoutRef.current = { x: pageX, y: pageY, h: _h };
           });
         }}
       >
@@ -3700,6 +3820,7 @@ export default function EventScreen() {
             onViewableItemsChanged={onViewableItemsChanged}
             viewabilityConfig={VIEWABILITY_CONFIG}
             onScroll={handleScroll}
+            onContentSizeChange={(_w: number, h: number) => { contentHeightRef.current = h; }}
             scrollEventThrottle={16}
             maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
             contentContainerStyle={{ paddingBottom: 48 }}
@@ -3719,9 +3840,11 @@ export default function EventScreen() {
             }
           />
         </GestureDetector>
-        {(selectMode || deleteMode) && selectBarSticky && (
-          <View style={styles.stickySelectBar} onLayout={e => { setSelectBarHeight(e.nativeEvent.layout.height); }}>
-            {renderSelectBar()}
+        {selectBarSticky && (
+          <View style={styles.stickySelectBar} onLayout={e => { const h = e.nativeEvent.layout.height; selectBarHeightRef.current = h; setSelectBarHeight(h); }}>
+            {/* ⭐ 2026-12-08 ([event-scroll-change] point 1): pinned in every mode —
+                the Delete / Download row, or the select bar once one is tapped. */}
+            {selectMode || deleteMode ? renderSelectBar() : renderActionRow({ backgroundColor: Colors.background })}
           </View>
         )}
         {showScrollTop && (
@@ -3734,7 +3857,7 @@ export default function EventScreen() {
         )}
         {stickySection && (
           <View style={[styles.stickySectionHeader, {
-            top: (selectMode || deleteMode) && selectBarSticky ? selectBarHeight : 0,
+            top: selectBarSticky ? selectBarHeight : 0,
           }]}>
             <SectionHeader
               section={stickySection}

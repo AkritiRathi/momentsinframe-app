@@ -1,11 +1,13 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   View, Text, TouchableOpacity, Pressable, StyleSheet, FlatList, Image, Modal,
   ActivityIndicator, Dimensions,
 } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { GestureHandlerRootView, Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { runOnJS } from 'react-native-reanimated';
+import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
 import { Colors } from '../constants/colors';
 import PhotoLightbox, { type LightboxBusy } from '../components/PhotoLightbox';
 import { useAlert } from '../lib/useAlert';
@@ -58,6 +60,107 @@ export default function RecycleBinScreen() {
 
   const screenW = Dimensions.get('window').width;
   const cell = Math.floor(screenW / COLS);
+
+  // ⭐ DRAG-TO-SELECT + SCROLL WHILE DRAGGING (2026-12-08, [event-scroll-change]
+  // point 5, the user's "Yes"; protected item 5 — memory project_drag_select_fix.md).
+  // As on the Event screen: in select mode, drag sideways from a photo, then up or
+  // down; every photo passed is selected (or unselected when the drag started on a
+  // selected one). ONLY photos this person may act on (isMine) — the same ones
+  // Select all picks. Near the top / bottom edge the grid scrolls by itself
+  // (lib/dragAutoScroll.ts). The gesture is ALWAYS on (never switched on or off
+  // mid-gesture) and does nothing outside select mode; it starts only on a
+  // sideways move, so scrolling and tapping are unchanged.
+  const listRef = useRef<FlatList<RecycleBinPhoto>>(null);
+  const listLayoutRef = useRef({ x: 0, y: 0, h: 0 });
+  const listContainerRef = useRef<View>(null);
+  const scrollOffsetRef = useRef(0);
+  const contentHeightRef = useRef(0);
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const selectModeRef = useRef(selectMode);
+  selectModeRef.current = selectMode;
+  const cellRef = useRef(cell);
+  cellRef.current = cell;
+  const dragAnchorRef = useRef<number | null>(null);
+  const dragModeRef = useRef<'select' | 'deselect'>('select');
+  const committedRef = useRef<Set<string>>(new Set());
+  // Review fix 1 (2026-12-08): a drag flowing straight out of the long press that
+  // opened select mode keeps SELECTING (as the Event screen's pressOpenedSelectRef);
+  // without it the photo just ticked by the long press was unticked.
+  const pressOpenedRef = useRef(false);
+
+  // The photo under the finger: the grid is plain 3 columns of equal squares.
+  const indexAtPoint = (absX: number, absY: number): number | null => {
+    const l = listLayoutRef.current;
+    const c = cellRef.current;
+    const n = photosRef.current.length;
+    if (!c || n === 0) return null;
+    const col = Math.min(Math.max(Math.floor((absX - l.x) / c), 0), COLS - 1);
+    const row = Math.max(Math.floor((absY - l.y + scrollOffsetRef.current) / c), 0);
+    return Math.min(row * COLS + col, n - 1);
+  };
+  const applyDragRange = (a: number, b: number) => {
+    const next = new Set(committedRef.current);
+    const list = photosRef.current;
+    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+      const p = list[i];
+      if (!p || !isMine(p)) continue; // never someone else's photo
+      if (dragModeRef.current === 'select') next.add(p.id); else next.delete(p.id);
+    }
+    setSelected(next);
+  };
+  const onDragStart = useCallback((absX: number, absY: number) => {
+    if (!selectModeRef.current) return;
+    const i = indexAtPoint(absX, absY);
+    if (i === null) return;
+    committedRef.current = new Set(selectedRef.current);
+    const p = photosRef.current[i];
+    dragModeRef.current = pressOpenedRef.current ? 'select' : p && committedRef.current.has(p.id) ? 'deselect' : 'select';
+    dragAnchorRef.current = i;
+    applyDragRange(i, i);
+    autoScrollRef.current?.move(absX, absY);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const onDragUpdate = useCallback((absX: number, absY: number) => {
+    if (!selectModeRef.current || dragAnchorRef.current === null) return;
+    autoScrollRef.current?.move(absX, absY);
+    const i = indexAtPoint(absX, absY);
+    if (i === null) return;
+    applyDragRange(dragAnchorRef.current, i);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const onDragEnd = useCallback(() => {
+    dragAnchorRef.current = null;
+    pressOpenedRef.current = false;
+    autoScrollRef.current?.stop();
+  }, []);
+  const dragGesture = useMemo(() => Gesture.Pan()
+    .enabled(true)
+    .activeOffsetX([-8, 8])
+    .onStart((e) => { 'worklet'; runOnJS(onDragStart)(e.absoluteX, e.absoluteY); })
+    .onUpdate((e) => { 'worklet'; runOnJS(onDragUpdate)(e.absoluteX, e.absoluteY); })
+    .onFinalize(() => { 'worklet'; runOnJS(onDragEnd)(); })
+  , [onDragStart, onDragUpdate, onDragEnd]);
+  const autoScrollRef = useRef<DragAutoScroll | null>(null);
+  if (!autoScrollRef.current) {
+    autoScrollRef.current = createDragAutoScroll({
+      getArea: () => {
+        const l = listLayoutRef.current;
+        return l.h ? { top: l.y, bottom: l.y + l.h } : null;
+      },
+      getOffset: () => scrollOffsetRef.current,
+      getMaxOffset: () => contentHeightRef.current - listLayoutRef.current.h,
+      scrollTo: (offset) => {
+        scrollOffsetRef.current = offset;
+        listRef.current?.scrollToOffset({ offset, animated: false });
+      },
+      onScrolled: (x, y) => onDragUpdate(x, y),
+    });
+  }
+  useEffect(() => () => { autoScrollRef.current?.stop(); }, []);
+  // Review fix 4 (2026-12-08): leaving select mode stops any scrolling at once,
+  // even if a finger is still held at the edge.
+  useEffect(() => { if (!selectMode) autoScrollRef.current?.stop(); }, [selectMode]);
 
   // ⛔ LOADS ONCE PER EVENT (fixed 2026-10-30, the user: "its stuck showing
   // this"). The app's showAlert is a NEW function on every render (lib/useAlert
@@ -266,11 +369,25 @@ export default function RecycleBinScreen() {
               </View>
             </View>
           )}
+          <View
+            style={{ flex: 1 }}
+            ref={listContainerRef}
+            onLayout={() => {
+              listContainerRef.current?.measure((_x, _y, _w, h, pageX, pageY) => {
+                listLayoutRef.current = { x: pageX, y: pageY, h };
+              });
+            }}
+          >
+          <GestureDetector gesture={dragGesture}>
           <FlatList
+            ref={listRef}
             data={photos}
             keyExtractor={p => p.id}
             numColumns={COLS}
             contentContainerStyle={{ paddingBottom: 16 }}
+            onScroll={e => { scrollOffsetRef.current = e.nativeEvent.contentOffset.y; }}
+            scrollEventThrottle={16}
+            onContentSizeChange={(_w, h) => { contentHeightRef.current = h; }}
             renderItem={({ item, index }) => {
               const isSel = selected.has(item.id);
               const mine = isMine(item);
@@ -279,7 +396,8 @@ export default function RecycleBinScreen() {
                   activeOpacity={0.85}
                   style={{ width: cell, height: cell, padding: 1 }}
                   onPress={() => (selectMode ? (mine && toggle(item.id)) : setViewerIndex(index))}
-                  onLongPress={() => { if (!selectMode && mine) { setSelectMode(true); toggle(item.id); } }}
+                  onPressIn={() => { pressOpenedRef.current = false; }}
+                  onLongPress={() => { if (!selectMode && mine) { pressOpenedRef.current = true; setSelectMode(true); toggle(item.id); } }}
                 >
                   <Image source={{ uri: item.thumbUrl ?? item.displayUrl }} style={[styles.thumb, isSel && styles.thumbSelected]} />
                   {/* Bottom-left, stacked: "Deleted by …" just above "N days
@@ -325,6 +443,8 @@ export default function RecycleBinScreen() {
               );
             }}
           />
+          </GestureDetector>
+          </View>
         </>
       )}
 

@@ -12,6 +12,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, runOnJS } from 'react-native-reanimated';
 import { FlashList, FlashListRef } from '@shopify/flash-list';
+import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as SecureStore from 'expo-secure-store';
@@ -200,13 +201,27 @@ export default function MyPhotosScreen() {
   // Drag select refs
   const photoRefsMap = useRef<Map<string, View>>(new Map());
   const longPressAnchorRef = useRef<{ anchorFlatIndex: number; anchorContentY: number } | null>(null);
+  // ⭐ DRAG LIKE THE EVENT SCREEN (2026-12-08, the user's "Yes"; test 4: "I have to
+  // select the first photo and then remove my finger and drag"): a drag works as soon
+  // as select mode is on — no first tap needed — and a long press followed by a slide
+  // in one motion keeps SELECTING. Same refs as app/event.tsx (selectionActiveRef,
+  // pressOpenedSelectRef); the gesture stays ALWAYS on (protected item 5: never
+  // switched on while a finger is down) and does nothing outside select mode.
+  const selectionActiveRef = useRef(false);
+  const pressOpenedSelectRef = useRef(false);
   const committedSelectionRef = useRef<Set<string>>(new Set());
   const dragAnchorIndexRef = useRef<number | null>(null);
   const dragModeRef = useRef<'select' | 'deselect' | null>(null);
-  const flatListLayoutRef = useRef({ x: 0, y: 0 });
+  const flatListLayoutRef = useRef({ x: 0, y: 0, h: 0 });
+  const contentHeightRef = useRef(0); // the list's full height (scroll while dragging)
   const flatListContainerRef = useRef<any>(null);
   const scrollOffsetRef = useRef(0);
   const accumulatedHeights = useRef<Record<string, number>>({});
+  // ⭐ 2026-12-08 ([event-scroll-change] point 3, the user's "Yes"): the gallery
+  // heading you are scrolling through stays pinned at the top of the photos
+  // (Photo Gallery, then Other Photos Gallery) — the Event screen's way.
+  const [pinnedHeaderKey, setPinnedHeaderKey] = useState<string | null>(null);
+  const pinnedHeaderKeyRef = useRef<string | null>(null);
 
   // ⭐ The lightbox's swipe / zoom / swipe-down gestures moved to the ONE shared
   // viewer, components/PhotoViewer.tsx (2026-11-05, the user's "Yes" — memory
@@ -346,6 +361,80 @@ export default function MyPhotosScreen() {
     return items;
   }, [photos, otherPhotos, photographerOrder]);
 
+  // Which gallery heading has reached the top: the last one at or above the
+  // scroll position, measured from the rows' real heights (as getPhotoIndexAtPosition).
+  // ⭐ ONE HEIGHT RULE (2026-12-08, the user: "check for all screens so we do not have to
+  // do this change again"): EVERY sum of list heights on this screen goes through
+  // estimatedHeight — a piece not drawn yet is never 0. The memory audit fails if a
+  // sum here reads the measured heights any other way (reference_memory_forensics.py).
+  // Review fix 2 (2026-12-08): a heading not drawn yet (e.g. after closing the
+  // full-screen photo jumped the list) is not 0 high — use the height of one of
+  // its kind that was measured, else a typical height.
+  function estimatedHeight(item: ListItem, measured: Record<string, number>): number {
+    const h = accumulatedHeights.current[item.key];
+    if (h !== undefined) return h;
+    if (item.type === 'photo_row') return THUMB_SIZE + GAP;
+    return measured[item.type] ?? (item.type === 'date_header' ? 40 : 64);
+  }
+  function measuredByType(items: ListItem[]): Record<string, number> {
+    const m: Record<string, number> = {};
+    for (const it of items) {
+      const h = accumulatedHeights.current[it.key];
+      if (h !== undefined && m[it.type] === undefined) m[it.type] = h;
+    }
+    return m;
+  }
+
+  // ⭐ ROW POSITIONS FROM THE LIST ITSELF (2026-12-08, the user's "Yes" after the
+  // online check: the iPhone and Samsung galleries ask the grid which photo is under
+  // the finger — UICollectionView indexPathForItem(at:), RecyclerView
+  // findChildViewUnder — they never add up heights). FlashList 2 knows where it has
+  // drawn, or will draw, every item (getLayout; position on the scroll = its y +
+  // getFirstItemOffset, the same sum its own scrollToIndex uses), so the answer always
+  // matches the screen — also after the list changed shape (Delete mode hiding
+  // photos, My uploads, new photos). estimatedHeight is only the backup for a moment
+  // the list has no position yet. Stops once past untilY.
+  function listPositions(items: ListItem[], untilY = Infinity): { y: number; h: number }[] {
+    const list = listRef.current as unknown as {
+      getLayout?: (i: number) => { y: number; height: number } | undefined;
+      getFirstItemOffset?: () => number;
+    } | null;
+    const first = list?.getFirstItemOffset?.() ?? 0;
+    const measured = measuredByType(items);
+    const out: { y: number; h: number }[] = [];
+    let run = 0;
+    for (let i = 0; i < items.length; i++) {
+      let l: { y: number; height: number } | undefined;
+      try { l = list?.getLayout?.(i); } catch { l = undefined; }
+      const pos = l && Number.isFinite(l.y) && Number.isFinite(l.height) && l.height > 0
+        ? { y: first + l.y, h: l.height }
+        : { y: run, h: estimatedHeight(items[i], measured) };
+      out.push(pos);
+      run = pos.y + pos.h;
+      if (pos.y > untilY) break;
+    }
+    return out;
+  }
+  function syncPinnedHeader() {
+    const y = scrollOffsetRef.current;
+    let key: string | null = null;
+    // Where the list itself has drawn each heading (listPositions, 2026-12-08).
+    const pos = listPositions(listItems, y);
+    for (let i = 0; i < pos.length; i++) {
+      if (pos[i].y > y) break;
+      const item = listItems[i];
+      if (item.type === 'section_header') key = item.key;
+    }
+    // At the very top the heading is in its own place: nothing pinned.
+    if (y <= 0) key = null;
+    if (pinnedHeaderKeyRef.current !== key) {
+      pinnedHeaderKeyRef.current = key;
+      setPinnedHeaderKey(key);
+    }
+  }
+  // New results (a new search, Complete event photos order) → check again.
+  useEffect(() => { syncPinnedHeader(); }, [listItems]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ── Image addresses for what is about to be shown (plan C) ──────────────
   const visibleRowsRef = useRef<{ first: number; last: number }>({ first: 0, last: 8 });
   const requestAroundVisible = useCallback(() => {
@@ -383,21 +472,22 @@ export default function MyPhotosScreen() {
   }
 
   function getPhotoIndexAtPosition(absX: number, absY: number): number | null {
-    if (!longPressAnchorRef.current) return null;
+    if (!selectionActiveRef.current) return null;
     const fingerContentY = absY - flatListLayoutRef.current.y + scrollOffsetRef.current;
     const contentX = absX - flatListLayoutRef.current.x;
     const col = Math.min(Math.max(Math.floor(contentX / (THUMB_SIZE + GAP)), 0), COLS - 1);
-    let cumY = 0;
     let photoFlatIndex = 0;
-    for (const item of listDataRef.current) {
-      const h = accumulatedHeights.current[item.key] ?? (item.type === 'photo_row' ? THUMB_SIZE + GAP : 0);
+    const items = listDataRef.current;
+    // Where the list itself has drawn each row (listPositions, 2026-12-08).
+    const pos = listPositions(items, fingerContentY);
+    for (let i = 0; i < pos.length; i++) {
+      const item = items[i];
       if (item.type === 'photo_row') {
-        if (fingerContentY >= cumY && fingerContentY < cumY + h) {
+        if (fingerContentY >= pos[i].y && fingerContentY < pos[i].y + pos[i].h) {
           return Math.min(photoFlatIndex + col, photoFlatIndex + item.ids.length - 1);
         }
         photoFlatIndex += item.ids.length;
       }
-      cumY += h;
     }
     return null;
   }
@@ -449,6 +539,7 @@ export default function MyPhotosScreen() {
 
   function handleThumbLongPress(id: string) {
     if (!downloadMode) {
+      pressOpenedSelectRef.current = true;
       setDownloadMode(true);
       setAnchorForPhoto(id);
       setSelected(new Set([id]));
@@ -457,25 +548,32 @@ export default function MyPhotosScreen() {
   }
 
   const onDragStart = useCallback((absX: number, absY: number) => {
-    if (!longPressAnchorRef.current) return;
+    if (!selectionActiveRef.current) return;
     committedSelectionRef.current = new Set(selected);
     const index = getPhotoIndexAtPosition(absX, absY);
     if (index === null) return;
     const anchorId = getPhotoIdAtFlatIndex(index);
-    const mode = anchorId && committedSelectionRef.current.has(anchorId) ? 'deselect' : 'select';
+    // A drag flowing straight out of the long press keeps selecting (as the Event screen).
+    const mode = pressOpenedSelectRef.current
+      ? 'select'
+      : anchorId && committedSelectionRef.current.has(anchorId) ? 'deselect' : 'select';
     dragAnchorIndexRef.current = index;
     dragModeRef.current = mode;
     applyDragRange(index, index, mode);
+    autoScrollRef.current?.move(absX, absY);
   }, [selected]);
 
   const onDragUpdate = useCallback((absX: number, absY: number) => {
-    if (!longPressAnchorRef.current) return;
+    if (!selectionActiveRef.current) return;
+    autoScrollRef.current?.move(absX, absY);
     const currentIndex = getPhotoIndexAtPosition(absX, absY);
     if (currentIndex === null) return;
     if (dragAnchorIndexRef.current === null) {
       const anchorId = getPhotoIdAtFlatIndex(currentIndex);
       dragAnchorIndexRef.current = currentIndex;
-      dragModeRef.current = committedSelectionRef.current.has(anchorId ?? '') ? 'deselect' : 'select';
+      dragModeRef.current = pressOpenedSelectRef.current
+        ? 'select'
+        : committedSelectionRef.current.has(anchorId ?? '') ? 'deselect' : 'select';
     }
     applyDragRange(dragAnchorIndexRef.current, currentIndex, dragModeRef.current!);
   }, []);
@@ -483,7 +581,13 @@ export default function MyPhotosScreen() {
   const onDragEnd = useCallback(() => {
     dragAnchorIndexRef.current = null;
     dragModeRef.current = null;
+    pressOpenedSelectRef.current = false;
+    autoScrollRef.current?.stop();
   }, []);
+
+  // Keeps "is a selection in progress?" in step however select mode was entered
+  // (long press or the button) — as the Event screen.
+  useEffect(() => { selectionActiveRef.current = downloadMode; }, [downloadMode]);
 
 
   function navigateLightbox(dir: number) {
@@ -495,12 +599,40 @@ export default function MyPhotosScreen() {
   }
 
   const dragGesture = useMemo(() => Gesture.Pan()
-    .enabled(downloadMode)
+    // ALWAYS on (2026-12-08): was switched on only in select mode — switched on
+    // while the finger that long-pressed was still down, so it could not drag.
+    .enabled(true)
     .activeOffsetX([-8, 8])
     .onStart((e) => { 'worklet'; runOnJS(onDragStart)(e.absoluteX, e.absoluteY); })
     .onUpdate((e) => { 'worklet'; runOnJS(onDragUpdate)(e.absoluteX, e.absoluteY); })
     .onFinalize(() => { 'worklet'; runOnJS(onDragEnd)(); })
-  , [downloadMode, onDragStart, onDragUpdate, onDragEnd]);
+  , [onDragStart, onDragUpdate, onDragEnd]);
+  // (the scroll-while-dragging stop for leaving download mode is below, with autoScrollRef)
+
+  // ⭐ 2026-12-08 ([event-scroll-change] point 5, the user's "Yes"): scroll
+  // while dragging — the ONE shared piece, lib/dragAutoScroll.ts. Started by the
+  // drag handlers above, stopped when the drag ends; no gesture setting changes.
+  const autoScrollRef = useRef<DragAutoScroll | null>(null);
+  if (!autoScrollRef.current) {
+    autoScrollRef.current = createDragAutoScroll({
+      getArea: () => {
+        const l = flatListLayoutRef.current;
+        if (!l.h) return null;
+        return { top: l.y, bottom: l.y + l.h };
+      },
+      getOffset: () => scrollOffsetRef.current,
+      getMaxOffset: () => contentHeightRef.current - flatListLayoutRef.current.h,
+      scrollTo: (offset) => {
+        scrollOffsetRef.current = offset;
+        listRef.current?.scrollToOffset({ offset, animated: false });
+      },
+      onScrolled: (x, y) => onDragUpdate(x, y),
+    });
+  }
+  useEffect(() => () => { autoScrollRef.current?.stop(); }, []);
+  // Review fix 4 (2026-12-08): leaving select mode stops any scrolling at once,
+  // even if a finger is still held at the edge.
+  useEffect(() => { if (!downloadMode) autoScrollRef.current?.stop(); }, [downloadMode]);
 
   async function handleLightboxDownload() {
     const id = allIds[lightboxIndex];
@@ -1127,7 +1259,7 @@ export default function MyPhotosScreen() {
             ref={flatListContainerRef}
             onLayout={() => {
               flatListContainerRef.current?.measure((_x: number, _y: number, _w: number, _h: number, pageX: number, pageY: number) => {
-                flatListLayoutRef.current = { x: pageX, y: pageY };
+                flatListLayoutRef.current = { x: pageX, y: pageY, h: _h };
               });
             }}
           >
@@ -1141,13 +1273,14 @@ export default function MyPhotosScreen() {
               onViewableItemsChanged={onViewableItemsChanged}
               viewabilityConfig={VIEWABILITY_CONFIG}
               contentContainerStyle={{ paddingBottom: 20 }}
-              onScroll={e => { scrollOffsetRef.current = e.nativeEvent.contentOffset.y; }}
+              onScroll={e => { scrollOffsetRef.current = e.nativeEvent.contentOffset.y; syncPinnedHeader(); }}
+              onContentSizeChange={(_w: number, h: number) => { contentHeightRef.current = h; }}
               scrollEventThrottle={16}
               renderItem={({ item }) => {
                 if (item.type === 'section_header') {
                   return (
                     <View
-                      style={styles.sectionHeader}
+                      style={[styles.sectionHeader, pinnedHeaderKey === item.key && { opacity: 0 }]}
                       onLayout={e => { accumulatedHeights.current[item.key] = e.nativeEvent.layout.height; }}
                     >
                       <View style={styles.galleryTitleRow}>
@@ -1211,6 +1344,20 @@ export default function MyPhotosScreen() {
               }}
             />
           </GestureDetector>
+          {(() => {
+            // ⭐ 2026-12-08 ([event-scroll-change] point 3): the pinned gallery heading.
+            const h = pinnedHeaderKey ? listItems.find(i => i.key === pinnedHeaderKey) : undefined;
+            if (!h || h.type !== 'section_header') return null;
+            return (
+              <View style={[styles.sectionHeader, styles.pinnedHeader]}>
+                <View style={styles.galleryTitleRow}>
+                  <Text style={styles.galleryTitle}>{h.label}</Text>
+                  <Text style={styles.galleryCount}>{h.count}</Text>
+                </View>
+                <Text style={styles.gallerySub}>{h.sub}</Text>
+              </View>
+            );
+          })()}
           </View>
         </>
       )}
@@ -1374,6 +1521,7 @@ const styles = StyleSheet.create({
 
   // Section + date headers
   sectionHeader: { backgroundColor: Colors.background, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, borderBottomWidth: 0.5, borderBottomColor: '#1a1a1a' },
+  pinnedHeader: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
   // ⚠ Copied from event.tsx's sectionTitleRow / sectionTitle / sectionCount /
   // sectionSub. The Event screen is the master — if it changes, change these
   // and guest-uploads.tsx to match.

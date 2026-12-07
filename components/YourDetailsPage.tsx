@@ -12,13 +12,18 @@ import { saveOrganiserSession } from '../lib/auth';
 import {
   changeUserName, getMyName, organiserExists, organiserSetup, organiserChangePassword,
   organiserResetPassword, sendOtp, verifyOtp,
+  getMyEmail, sendEmailCode, checkEmailCode, removeMyEmail,
 } from '../lib/api';
 
 // ⭐ YOUR DETAILS — a full page that slides in (2026-12-05, the user's "Yes"
 // to the Your Details plan, points 1, 2 and 5; memory
 // project_your_details_page.md). Top to bottom:
-//   - First / Last name: editable any time. Email: greyed, "Coming soon".
-//     Mobile: read only (it is the identity).
+//   - First / Last name: editable any time. Mobile: read only (it is the identity).
+//   - Email (2026-12-06, the user's Point 1 — project_email_download_link.md):
+//     optional; a new or changed email is saved only after the 6-digit code
+//     sent to it is entered (10 minutes, Resend); the old email stays until
+//     then; emptying the box and confirming removes it (no code). Read from
+//     the ACCOUNT each time the page opens, like the name. Website: the same.
 //   - A listed Organiser (app only): "Create password ›" (no password yet) or
 //     "Change password ›" — each opens a pop-up in the style of the old My
 //     Events ⚙️ "Change Organiser Password" box. "Forgot password?" sits under
@@ -38,6 +43,10 @@ import {
 const FIRST_MISSING = 'Please enter your first name.';
 const LAST_MISSING = 'Please enter your last name.';
 const NO_CONNECTION = "Couldn't save. Please check your connection and try again.";
+const EMAIL_INVALID = 'Please enter a valid email address.';
+// The same shape check as the server (onealbum-trial src/lib/email.ts tidyEmail).
+const tidyEmail = (v: string) => v.trim().toLowerCase();
+const emailOk = (v: string) => v.length >= 6 && v.length <= 254 && /^[^\s@<>(),;:"\[\]\\]+@[^\s@<>(),;:"\[\]\\]+\.[a-z]{2,}$/.test(v);
 
 function same(a: string, b: string): boolean {
   const n = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
@@ -63,6 +72,21 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
   const [saved, setSaved] = useState({ first: '', last: '' });
+  // The email: '' = none. null = not read from the account yet (the box waits).
+  const [email, setEmail] = useState('');
+  const [savedEmail, setSavedEmail] = useState<string | null>(null);
+  const [emailBad, setEmailBad] = useState(false);
+  const [emailLoadFailed, setEmailLoadFailed] = useState(false);
+  // Why an email change failed, shown UNDER the email box; the box then shows
+  // the saved email again (2026-12-07, the user: "the red line message … should
+  // be shown under the email box and when the email was not changed it should
+  // have been changed to the old email" → "1. Yes 2. Yes" — every failed case).
+  const [emailError, setEmailError] = useState('');
+  // The code step: which address it went to, what was typed, its message.
+  const [codeFor, setCodeFor] = useState<{ email: string; then: Leave | null; lines: { what: string; from: string; to: string }[] } | null>(null);
+  const [code, setCode] = useState('');
+  const [codeMsg, setCodeMsg] = useState('');
+  const [codeBusy, setCodeBusy] = useState(false);
   const [ask, setAsk] = useState<{ then: Leave | null } | null>(null);
   // ⭐ 2026-12-05 (the user: "option 3 with want was changed - first name,
   // last name, email then go to the Home screen" → "Yes for both"): after a
@@ -70,7 +94,9 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
   // OK. OK → Home (from the Confirm button or the back arrow), or on to
   // Logout / Delete Account when that is where the person was going.
   // Replaces 'Name updated.' on the page.
-  const [done, setDone] = useState<{ then: Leave | null; lines: { what: string; from: string; to: string }[] } | null>(null);
+  // `note` + `stay` (2026-12-06, overnight B2, the user: "Yes for all"): the name
+  // saved but the email step failed — the box says why and OK keeps the person here.
+  const [done, setDone] = useState<{ then: Leave | null; lines: { what: string; from: string; to: string }[]; note?: string; stay?: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -97,6 +123,11 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
     setSaved({ first: profile.firstName, last: profile.lastName });
     setAsk(null); setDone(null); setError(''); setNotice(''); setPw(null); setPwDone(''); setMissing({ first: false, last: false });
     setHasPassword(null); setPwCheckFailed(false);
+    setEmail(''); setSavedEmail(null); setEmailBad(false); setEmailError(''); setEmailLoadFailed(false); setCodeFor(null); setCode(''); setCodeMsg('');
+    getMyEmail().then(e => {
+      if (e === undefined) { setEmailLoadFailed(true); return; } // could not read: the box stays greyed
+      setSavedEmail(e); setEmail(e);
+    });
     if (isWhitelisted) {
       organiserExists(profile.mobile)
         .then(r => {
@@ -121,7 +152,8 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  const changed = !same(first, saved.first) || !same(last, saved.last);
+  const emailChanged = savedEmail !== null && tidyEmail(email) !== savedEmail;
+  const changed = !same(first, saved.first) || !same(last, saved.last) || emailChanged;
   // 2026-12-05 (step 14 failed, the user's "Yes" to the fix): an empty box
   // stops at once — no pop-up; the message sits right under the name boxes
   // and the empty box gets a red outline.
@@ -137,7 +169,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
 
   function leave(then: Leave) {
     Keyboard.dismiss();
-    setError('');
+    setError(''); setEmailError('');
     if (changed) setAsk({ then });
     else carryOn(then);
   }
@@ -147,34 +179,117 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
     const f = first.replace(/\s+/g, ' ').trim();
     const l = last.replace(/\s+/g, ' ').trim();
     if (!f || !l) { setAsk(null); setMissing({ first: !f, last: !l }); return; }
-    setSaving(true); setError('');
-    let result: { success?: boolean; firstName?: string; lastName?: string; error?: string } | null = null;
-    try { result = await changeUserName(f, l); } catch { result = null; }
-    setSaving(false); setAsk(null);
-    if (!result?.success || !result.firstName || !result.lastName) {
-      setError(result?.error || NO_CONNECTION);
-      return;
-    }
-    const next = { ...profile, firstName: result.firstName, lastName: result.lastName };
+    const newEmail = tidyEmail(email);
+    if (emailChanged && newEmail && !emailOk(newEmail)) { setAsk(null); setEmailBad(true); return; }
+    setSaving(true); setError(''); setEmailError('');
     const changes: { what: string; from: string; to: string }[] = [];
-    if (next.firstName !== saved.first) changes.push({ what: 'First name', from: saved.first, to: next.firstName });
-    if (next.lastName !== saved.last) changes.push({ what: 'Last name', from: saved.last, to: next.lastName });
-    try { await saveUserProfile(next); } catch { /* the server has it; the phone catches up at the next sign-in */ }
-    onProfileSaved(next);
-    setSaved({ first: next.firstName, last: next.lastName });
-    setFirst(next.firstName); setLast(next.lastName);
+
+    // 1. The name, if it changed.
+    if (!same(f, saved.first) || !same(l, saved.last)) {
+      let result: { success?: boolean; firstName?: string; lastName?: string; error?: string } | null = null;
+      try { result = await changeUserName(f, l); } catch { result = null; }
+      if (!result?.success || !result.firstName || !result.lastName) {
+        setSaving(false); setAsk(null);
+        setError(result?.error || NO_CONNECTION);
+        return;
+      }
+      const next = { ...profile, firstName: result.firstName, lastName: result.lastName };
+      if (next.firstName !== saved.first) changes.push({ what: 'First name', from: saved.first, to: next.firstName });
+      if (next.lastName !== saved.last) changes.push({ what: 'Last name', from: saved.last, to: next.lastName });
+      try { await saveUserProfile(next); } catch { /* the server has it; the phone catches up at the next sign-in */ }
+      onProfileSaved(next);
+      setSaved({ first: next.firstName, last: next.lastName });
+      setFirst(next.firstName); setLast(next.lastName);
+    }
+
+    // 2. The email, if it changed.
+    if (emailChanged) {
+      if (!newEmail) {
+        // Emptied → removed (no code needed).
+        const r = await removeMyEmail();
+        if (!r?.success) {
+          setSaving(false); setAsk(null);
+          setEmailError(r?.error || NO_CONNECTION);
+          if (savedEmail !== null) setEmail(savedEmail);
+          if (changes.length) setDone({ then: null, lines: changes, note: `Your email was not changed: ${r?.error || NO_CONNECTION}`, stay: true });
+          return;
+        }
+        changes.push({ what: 'Email', from: savedEmail ?? '', to: '(removed)' });
+        setSavedEmail(''); setEmail('');
+      } else {
+        // New or changed → a code goes to it; saved only once it is entered.
+        const r = await sendEmailCode(newEmail);
+        setSaving(false); setAsk(null);
+        if (!r?.success) {
+          setEmailError(r?.error || NO_CONNECTION);
+          if (savedEmail !== null) setEmail(savedEmail);
+          if (changes.length) setDone({ then: null, lines: changes, note: `Your email was not changed: ${r?.error || NO_CONNECTION}`, stay: true });
+          return;
+        }
+        setCode(''); setCodeMsg('');
+        setCodeFor({ email: newEmail, then, lines: changes });
+        return;
+      }
+    }
+
+    setSaving(false); setAsk(null);
     setDone({ then, lines: changes });
+  }
+
+  async function checkEmail() {
+    if (!codeFor) return;
+    const c = code.trim();
+    if (!/^\d{6}$/.test(c)) { setCodeMsg('Please enter the 6-digit code.'); return; }
+    Keyboard.dismiss();
+    setCodeBusy(true); setCodeMsg('');
+    const r = await checkEmailCode(c);
+    setCodeBusy(false);
+    if (!r?.success || !r.email) { setCodeMsg(r?.error || NO_CONNECTION); return; }
+    const lines = [...codeFor.lines, { what: 'Email', from: savedEmail || '(none)', to: r.email }];
+    setSavedEmail(r.email); setEmail(r.email);
+    const then = codeFor.then;
+    setCodeFor(null);
+    setDone({ then, lines });
+  }
+
+  async function resendEmailCode() {
+    if (!codeFor) return;
+    setCodeBusy(true); setCodeMsg('');
+    const r = await sendEmailCode(codeFor.email);
+    setCodeBusy(false);
+    setCode('');
+    setCodeMsg(r?.success ? 'A new code was sent.' : (r?.error || NO_CONNECTION));
+  }
+
+  // Cancel on the code step: the email is not changed (the old one stays), and
+  // the person carries on to where they were going — Log out, Delete Account or
+  // Home (2026-12-06, overnight B3, the user: "Yes for all"); a saved name
+  // change is shown first.
+  function cancelEmailCode() {
+    Keyboard.dismiss();
+    const lines = codeFor?.lines ?? [];
+    const then = codeFor?.then ?? null;
+    setCodeFor(null);
+    // The box shows the email the person really has again (2026-12-06, the user: "1. Yes").
+    if (savedEmail !== null) setEmail(savedEmail);
+    setEmailBad(false); setEmailError('');
+    if (lines.length) setDone({ then, lines });
+    else carryOn(then);
   }
 
   // OK on "Your details were updated": Home, or on to Logout / Delete Account.
   function finishDone() {
     const then = done?.then ?? null;
+    const stay = !!done?.stay;
     setDone(null);
+    if (stay) return; // the email step failed: stay here to try again (B2)
     if (then === null || then === 'close') onClose(); else carryOn(then);
   }
 
   function discard(then: Leave | null) {
     setFirst(saved.first); setLast(saved.last); setMissing({ first: false, last: false });
+    if (savedEmail !== null) setEmail(savedEmail);
+    setEmailBad(false); setEmailError('');
     setAsk(null); setError('');
     carryOn(then);
   }
@@ -257,6 +372,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
   const lines: { what: string; from: string; to: string }[] = [];
   if (!same(first, saved.first)) lines.push({ what: 'First name', from: saved.first, to: shown(first) });
   if (!same(last, saved.last)) lines.push({ what: 'Last name', from: saved.last, to: shown(last) });
+  if (emailChanged) lines.push({ what: 'Email', from: savedEmail || '(none)', to: tidyEmail(email) || '(removed)' });
 
   const eye = (key: 'current' | 'next' | 'confirm') => (
     <TouchableOpacity style={styles.pwEye} onPress={() => setShow(s => ({ ...s, [key]: !s[key] }))}>
@@ -295,8 +411,9 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={() => {
-      if (saving || pwBusy) return;
+      if (saving || pwBusy || codeBusy) return;
       if (done) { finishDone(); return; }
+      if (codeFor) { cancelEmailCode(); return; }
       if (pw) { setPw(null); return; }
       if (ask) { setAsk(null); return; }
       leave('close');
@@ -327,10 +444,27 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
           />
           {missing.last && <Text style={styles.error}>{LAST_MISSING}</Text>}
           {!!error && <Text style={styles.error}>{error}</Text>}
-          {/* Email: not built yet (project_email_download_link.md) — greyed, not tappable. */}
-          <View style={{ opacity: 0.4 }} pointerEvents="none">
+          {/* Email (2026-12-06): optional; confirmed with a code before it is saved. */}
+          <View style={{ opacity: savedEmail === null ? 0.4 : 1 }} pointerEvents={savedEmail === null ? 'none' : 'auto'}>
             <Text style={styles.label}>EMAIL</Text>
-            <HintTextInput style={styles.input} value="" hint="Coming soon" editable={false} />
+            <HintTextInput
+              style={[styles.input, emailBad && styles.inputMissing]}
+              value={email}
+              onChangeText={v => { setEmail(v.replace(/\s/g, '')); setNotice(''); setError(''); setEmailBad(false); setEmailError(''); }}
+              hint={savedEmail === null ? 'Loading…' : 'Add your email (optional)'}
+              editable={savedEmail !== null}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="email"
+              textContentType="emailAddress"
+              maxLength={254}
+            />
+            {emailBad && <Text style={styles.error}>{EMAIL_INVALID}</Text>}
+            {!!emailError && <Text style={styles.error}>{emailError}</Text>}
+            {emailLoadFailed && savedEmail === null && (
+              <Text style={styles.error}>Couldn't load your email. Please check your connection, then close and open Your Details again.</Text>
+            )}
           </View>
           <Text style={styles.label}>MOBILE</Text>
           <View style={[styles.input, styles.readOnly]}>
@@ -362,7 +496,8 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
               disabled={saving}
               onPress={() => {
                 Keyboard.dismiss();
-                if (changed && emptyName) { setNotice(''); setError(''); setMissing({ first: !first.trim(), last: !last.trim() }); return; }
+                if (changed && emptyName) { setNotice(''); setError(''); setEmailError(''); setMissing({ first: !first.trim(), last: !last.trim() }); return; }
+                if (emailChanged && tidyEmail(email) && !emailOk(tidyEmail(email))) { setNotice(''); setError(''); setEmailError(''); setEmailBad(true); return; }
                 if (changed) setAsk({ then: null }); else onClose();
               }}
             >
@@ -397,6 +532,44 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
           </View>
         )}
 
+        {/* The email code step (2026-12-06) */}
+        {codeFor && (
+          <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+            <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+              <View style={styles.box}>
+                <Text style={styles.boxTitle}>Confirm your email</Text>
+                <Text style={[styles.pwText, { textAlign: 'center' }]}>
+                  We sent a 6-digit code to <Text style={styles.changeTo}>{codeFor.email}</Text>. Enter it below. It works for 10 minutes.
+                </Text>
+                <View style={styles.pwRow}>
+                  <HintTextInput
+                    containerStyle={{ flex: 1 }}
+                    style={[styles.pwInput, { textAlign: 'center', letterSpacing: 6, fontSize: 20 }]}
+                    value={code}
+                    onChangeText={v => { setCode(v.replace(/[^0-9]/g, '').slice(0, 6)); setCodeMsg(''); }}
+                    hint="6-digit code"
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    autoFocus
+                    textContentType="oneTimeCode"
+                    autoComplete="one-time-code"
+                  />
+                </View>
+                {!!codeMsg && <Text style={[codeMsg === 'A new code was sent.' ? styles.notice : styles.pwError, { textAlign: 'center' }]}>{codeMsg}</Text>}
+                <TouchableOpacity style={[styles.primary, codeBusy && { opacity: 0.6 }]} disabled={codeBusy} onPress={checkEmail}>
+                  {codeBusy ? <ActivityIndicator color={Colors.background} /> : <Text style={styles.primaryText}>Confirm</Text>}
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.secondary} disabled={codeBusy} onPress={resendEmailCode}>
+                  <Text style={styles.secondaryText}>Resend</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.tertiary} disabled={codeBusy} onPress={cancelEmailCode}>
+                  <Text style={styles.tertiaryText}>Cancel</Text>
+                </TouchableOpacity>
+              </View>
+            </KeyboardAvoidingView>
+          </TouchableWithoutFeedback>
+        )}
+
         {/* "Your details were updated" — what changed, then OK */}
         {done && (
           <View style={styles.overlay}>
@@ -407,6 +580,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
                   {l.what}: <Text style={styles.changeFrom}>{l.from}</Text> → <Text style={styles.changeTo}>{l.to}</Text>
                 </Text>
               ))}
+              {done.note ? <Text style={styles.changeLine}>{done.note}</Text> : null}
               <TouchableOpacity style={styles.primary} onPress={finishDone}>
                 <Text style={styles.primaryText}>OK</Text>
               </TouchableOpacity>

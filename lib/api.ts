@@ -96,8 +96,8 @@ async function post(path: string, body: object, ms = 15000, external?: AbortSign
   }
 }
 
-async function get(path: string, headers: Record<string, string> = {}) {
-  const { signal, clear } = makeTimeout(15000);
+async function get(path: string, headers: Record<string, string> = {}, ms = 15000) {
+  const { signal, clear } = makeTimeout(ms);
   try {
     const res = await fetch(`${API_BASE_URL}${path}`, { headers: await authHeaders(headers), signal });
     await handleUnauthorised(res);
@@ -180,6 +180,61 @@ export async function getMyName(): Promise<{ firstName: string; lastName: string
   } catch {
     return null;
   }
+}
+
+// ⭐ THE EMAIL IN YOUR DETAILS (2026-12-06, the user's Point 1 —
+// project_email_download_link.md). The account's email ('' = none), read with
+// the name. undefined = could not read (the box waits; nothing is guessed).
+// `ms`: how long to wait. The ZIP choice waits only 4 seconds (2026-12-06,
+// the user: "Yes for all" — overnight B4), so "Save as ZIP" never looks dead.
+export async function getMyEmail(ms = 15000): Promise<string | undefined> {
+  try {
+    const d = await get('/api/native/users/name', {}, ms);
+    if (!d || !('email' in d)) return undefined;
+    return typeof d.email === 'string' ? d.email : '';
+  } catch {
+    return undefined;
+  }
+}
+
+// One request with a timeout, for the email steps (PUT / DELETE have no helper above).
+async function sendJson(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: object): Promise<any> {
+  const { signal, clear } = makeTimeout(20000);
+  try {
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers: await authHeaders({ 'Content-Type': 'application/json' }),
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal,
+    });
+    await handleUnauthorised(res);
+    return await res.json().catch(() => ({ error: 'Please try again in a moment.' }));
+  } catch {
+    return { error: "Couldn't save. Please check your connection and try again." };
+  } finally {
+    clear();
+  }
+}
+
+// A 6-digit code is emailed to a new or changed address. { success } or { error }.
+export async function sendEmailCode(email: string): Promise<{ success?: boolean; email?: string; error?: string }> {
+  return sendJson('POST', '/api/native/users/email', { email });
+}
+
+// The code is checked; right → the email is saved. { success, email } or { error }.
+export async function checkEmailCode(code: string): Promise<{ success?: boolean; email?: string; error?: string }> {
+  return sendJson('PUT', '/api/native/users/email', { code });
+}
+
+// The saved email is removed (no code needed). { success } or { error }.
+export async function removeMyEmail(): Promise<{ success?: boolean; error?: string }> {
+  return sendJson('DELETE', '/api/native/users/email');
+}
+
+// ⭐ "EMAIL ME THE DOWNLOAD LINK" (2026-12-06, the user's Point 3): the server
+// checks access once and builds the ZIP in the background. { success, email } or { error }.
+export async function requestZipEmail(slug: string, photoIds: string[]): Promise<{ success?: boolean; email?: string; error?: string }> {
+  return sendJson('POST', `/api/native/events/${encodeURIComponent(slug)}/zip-email`, { photoIds });
 }
 
 export async function checkWhitelist(phone: string): Promise<{ whitelisted: boolean }> {

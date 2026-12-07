@@ -16,6 +16,7 @@ type AlertConfig = {
   rowButtons?: boolean;
   justify?: boolean;
   backCloses?: boolean;
+  tip?: string;
 };
 
 export function useAlert() {
@@ -36,8 +37,12 @@ export function useAlert() {
   // `backCloses` (2026-11-30, S11): Android's back button closes this pop-up
   // without pressing any of its buttons — used only by the delete question
   // that follows the Reported viewer. Every other pop-up ignores it, as before.
-  function showAlert(title: string, message?: string, buttons: AlertButton[] = [{ text: 'OK' }], detail?: string, rowButtons?: boolean, justify?: boolean, backCloses?: boolean) {
-    setConfig({ title, message, detail, buttons, rowButtons, justify, backCloses });
+  // `tip` (2026-12-07, the user: "Yes, go ahead for both"): an optional line
+  // under the message, starting with "Tip:" in yellow — used only by the ZIP
+  // question (lib/zipChoice.ts). Every other pop-up passes nothing and is
+  // drawn exactly as before.
+  function showAlert(title: string, message?: string, buttons: AlertButton[] = [{ text: 'OK' }], detail?: string, rowButtons?: boolean, justify?: boolean, backCloses?: boolean, tip?: string) {
+    setConfig({ title, message, detail, buttons, rowButtons, justify, backCloses, tip });
   }
 
   // For a screen that handles Android's back button itself (the Event screen,
@@ -103,6 +108,11 @@ export function useAlert() {
               <Text style={[alertStyles.message, config.justify && alertStyles.messageJustify]}>{config.message}</Text>
             )
           ) : null}
+          {config.tip ? (
+            <Text style={alertStyles.message}>
+              <Text style={alertStyles.tipLabel}>Tip: </Text>{config.tip}
+            </Text>
+          ) : null}
           {config.detail ? (
             <View style={alertStyles.detailCard}>
               <Text style={alertStyles.detailText}>{config.detail}</Text>
@@ -142,6 +152,7 @@ export const alertStyles = StyleSheet.create({
   // left-aligned, with `justify` only on the download pop-ups since 2026-11-07).
   message: { fontSize: 15, color: Colors.textMuted, lineHeight: 21, textAlign: 'justify', marginBottom: 16 },
   messageJustify: { textAlign: 'justify' },
+  tipLabel: { color: Colors.accent, fontWeight: '700' },
   // Bulleted messages: the block keeps the message's bottom gap; its lines do not.
   messageBlock: { marginBottom: 16 },
   messageLine: { marginBottom: 0 },

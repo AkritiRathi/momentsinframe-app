@@ -25,6 +25,7 @@ const MediaStore = Platform.OS === 'android' ? require('media-store').default : 
 // let PhotoSaver: { saveToPhotos: (fileUri: string, dateTakenMs: number, albumName: string) => Promise<string | null> } | null = null;
 // try { PhotoSaver = require('photo-saver').default; } catch {}
 import { getEventPhotos, prepareZip, describeSkippedPhotos, isPhotoGoneError, DownloadCancelled, isDownloadCancelled } from '../lib/api';
+import { chooseZip } from '../lib/zipChoice';
 import { usePhotoUrls, idsAroundRows } from '../lib/usePhotoUrls';
 import PhotoLightbox from '../components/PhotoLightbox';
 import PhotoActionRow from '../components/PhotoActionRow';
@@ -750,7 +751,6 @@ export default function GuestUploadsScreen() {
     // ⭐ Always a choice (2026-11-07) — same as the Event screen. Above
     // JPG_LIMIT, JPG asks once more; more than one ZIP → Save as ZIP asks
     // once more, naming how many.
-    const zipCount = Math.ceil(ids.length / 50);
     showAlert(
       'How would you like to download?',
       undefined,
@@ -775,20 +775,9 @@ export default function GuestUploadsScreen() {
         },
         {
           text: 'Save as ZIP',
-          onPress: () => {
-            // Always asked, also for one ZIP (2026-11-12, the user's "Yes").
-            showAlert(
-              zipCount > 1 ? `Save as ${zipCount} ZIP files?` : 'Save as a ZIP file?',
-              zipCount > 1
-                ? `A ZIP holds up to 50 photos, so your ${ids.length} photos will be saved as ${zipCount} ZIP files.`
-                : `A ZIP holds up to 50 photos, so your ${ids.length} photo${ids.length === 1 ? '' : 's'} will be saved as one ZIP file.`,
-              [
-                { text: 'Save as ZIP', onPress: () => doDownloadZip(ids) },
-                { text: 'Cancel', style: 'cancel' },
-              ],
-              undefined, false, true
-            );
-          },
+          // Always asked, also for one ZIP (2026-11-12, the user's "Yes"); the
+          // ZIP choice (2026-12-06) is lib/zipChoice.ts, shared by the three screens.
+          onPress: () => { chooseZip({ ids, slug: eventSlug, showAlert, saveOnPhone: doDownloadZip, rows: listDataRef.current, onEmailed: cancelMode }); },
         },
         { text: 'Cancel', style: 'cancel' },
       ]

@@ -35,6 +35,7 @@ import {
   deleteServerNotification, deleteAllServerNotifications, ServerNotification,
   checkAdminStatus, findMyPhotos, findMyPhotosReady,
 } from '../lib/api';
+import { chooseZip } from '../lib/zipChoice';
 import { usePhotoUrls, idsAroundRows } from '../lib/usePhotoUrls';
 import PhotoLightbox from '../components/PhotoLightbox';
 import { savePhotoToPhone, sharePhoto, androidFolderName } from '../lib/photoSave';
@@ -2794,7 +2795,6 @@ export default function EventScreen() {
     // ZIP (50 or fewer), the user 2026-11-11/12: "The message should be shown
     // with less that 50 photos to zip" → "Yes". Same on Guest Uploads, Find My
     // Photos and the website.
-    const zipCount = Math.ceil(ids.length / 50);
     showAlert(
       `Download ${ids.length} photo${ids.length > 1 ? 's' : ''}`,
       'How would you like to download?',
@@ -2819,19 +2819,8 @@ export default function EventScreen() {
         },
         {
           text: 'Save as ZIP',
-          onPress: () => {
-            showAlert(
-              zipCount > 1 ? `Save as ${zipCount} ZIP files?` : 'Save as a ZIP file?',
-              zipCount > 1
-                ? `A ZIP holds up to 50 photos, so your ${ids.length} photos will be saved as ${zipCount} ZIP files.`
-                : `A ZIP holds up to 50 photos, so your ${ids.length} photo${ids.length === 1 ? '' : 's'} will be saved as one ZIP file.`,
-              [
-                { text: 'Save as ZIP', onPress: () => downloadAsZip(ids) },
-                { text: 'Cancel', style: 'cancel' },
-              ],
-              undefined, false, true
-            );
-          },
+          // The ZIP choice (2026-12-06): lib/zipChoice.ts, shared by the three screens.
+          onPress: () => { chooseZip({ ids, slug, showAlert, saveOnPhone: downloadAsZip, rows: listDataRef.current, onEmailed: () => exitSelectMode() }); },
         },
         { text: 'Cancel', style: 'cancel' },
       ],
@@ -4295,7 +4284,8 @@ export default function EventScreen() {
                     >
                       <View style={{ backgroundColor: '#1C1C1C', borderRadius: 12, padding: 14, borderLeftWidth: 3, borderLeftColor: '#F5C842' }}>
                         <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-                          <Text style={{ color: '#fff', fontSize: 14, fontWeight: '600', marginBottom: 4, flex: 1 }}>{n.message}</Text>
+                          {/* Left-aligned (2026-12-07, the user: "The justified text is not looking nice" → "Yes"; was justified earlier the same day). */}
+                          <Text style={{ color: '#fff', fontSize: 14, fontWeight: '600', marginBottom: 4, flex: 1, textAlign: 'left' }}>{n.message}</Text>
                           <TouchableOpacity onPress={async () => {
                             if (userMobile) await deleteServerNotification(n.id, slug);
                             setServerNotifications(prev => prev.filter(x => x.id !== n.id));

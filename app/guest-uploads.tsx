@@ -24,8 +24,9 @@ const MediaStore = Platform.OS === 'android' ? require('media-store').default : 
 // (project_prelaunch_tidyup.md). Unused since the iPhone save chain moved to lib/photoSave.ts.
 // let PhotoSaver: { saveToPhotos: (fileUri: string, dateTakenMs: number, albumName: string) => Promise<string | null> } | null = null;
 // try { PhotoSaver = require('photo-saver').default; } catch {}
-import { getEventPhotos, prepareZip, describeSkippedPhotos, isPhotoGoneError, DownloadCancelled, isDownloadCancelled } from '../lib/api';
+import { getEventPhotos, prepareZip, getZipOrder, describeSkippedPhotos, isPhotoGoneError, DownloadCancelled, isDownloadCancelled } from '../lib/api';
 import { chooseZip } from '../lib/zipChoice';
+import { zipFileName } from '../lib/zipName';
 import { usePhotoUrls, idsAroundRows } from '../lib/usePhotoUrls';
 import PhotoLightbox from '../components/PhotoLightbox';
 import PhotoActionRow from '../components/PhotoActionRow';
@@ -801,7 +802,11 @@ export default function GuestUploadsScreen() {
     setZipBytes(null);
     setDownloadingBulk(true);
     const BATCH_SIZE = 50;
-    const batches = chunk(ids, BATCH_SIZE);
+    let batches = chunk(ids, BATCH_SIZE);
+    // ⭐ 2026-12-07 ([zip-part-order] Point 2, the user's "Yes"): ZIP 1 holds the
+    // oldest (lib/api.ts getZipOrder; no answer → the order as chosen); names
+    // "<event> - <time tapped> - Part 1 of 7.zip" (lib/zipName.ts).
+    const tappedAt = new Date();
     // ⚠ Declared ABOVE the try so the catch can read them — the shape
     // event.tsx already uses. Counts parts that ACTUALLY saved, so neither
     // the success nor the cancel message can claim more than happened;
@@ -809,6 +814,11 @@ export default function GuestUploadsScreen() {
     let savedBatches = 0;
     try {
       setDownloadProgress({ current: 0, total: batches.length });
+      // Cancel aborts this wait too (zipAbortRef), and a Cancel during it ends
+      // as "Download cancelled", never as "Download complete" (review, 2026-12-07).
+      zipAbortRef.current = new AbortController();
+      batches = chunk((await getZipOrder(eventSlug, ids, zipAbortRef.current.signal)) ?? ids, BATCH_SIZE);
+      if (downloadCancelledRef.current) throw new DownloadCancelled();
       for (let i = 0; i < batches.length; i++) {
         if (downloadCancelledRef.current) break;
         // Counts the part being PREPARED, so the "Preparing ZIP 2 of 3"
@@ -817,9 +827,7 @@ export default function GuestUploadsScreen() {
         setDownloadProgress({ current: i + 1, total: batches.length });
         setZipBytes(null);   // next part is being built again: spinner, not bar
         const batchIds = batches[i];
-        const filename = batches.length > 1
-          ? `${eventSlug}-photos-part${i + 1}of${batches.length}.zip`
-          : `${eventSlug}-photos.zip`;
+        const filename = zipFileName(eventName, i + 1, batches.length, tappedAt);
         zipAbortRef.current = new AbortController();
         const tPerfZip = Date.now(); // ⏱ PERF
         const zipRes = await prepareZip(eventSlug, batchIds, adminPhone, zipAbortRef.current.signal);

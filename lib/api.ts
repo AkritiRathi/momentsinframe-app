@@ -482,6 +482,27 @@ export async function prepareZip(slug: string, photoIds: string[], adminPhone?: 
   return post(`/api/native/events/${slug}/prepare-zip`, { photoIds, ...(adminPhone ? { adminPhone } : {}) }, undefined, signal);
 }
 
+// ⭐ The order of a ZIP download (2026-12-07, the user: "I want Part 1 to have
+// the oldest photos first no matter the sort order"): the server puts the
+// chosen photos in the one shared order (Photo Gallery oldest → newest, then
+// Other Photos; file-name order in a Complete event photos event) before the
+// screen cuts them into ZIPs of 50. null = no usable answer (no signal, 10 s,
+// or a list that is not exactly the photos sent) → the caller keeps its own
+// order; a download is never stopped by this.
+// `signal`: the screen's Cancel stops this wait at once (review, 2026-12-07).
+export async function getZipOrder(slug: string, photoIds: string[], signal?: AbortSignal): Promise<string[] | null> {
+  try {
+    const r = await post(`/api/native/events/${slug}/zip-order`, { photoIds }, 10000, signal);
+    const got: unknown = r?.photoIds;
+    if (!Array.isArray(got)) return null;
+    const sent = new Set(photoIds);
+    if (got.length !== sent.size || !got.every((id) => typeof id === 'string' && sent.has(id))) return null;
+    return got as string[];
+  } catch {
+    return null;
+  }
+}
+
 // Co-admin API
 export async function listCoadmins(slug: string, organiserPhone: string, organiserPassword: string): Promise<{ coadmins?: { phone: string; name: string | null; added_at: string }[]; error?: string }> {
   return get(`/api/native/events/${slug}/coadmins`, {

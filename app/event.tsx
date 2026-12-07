@@ -31,11 +31,12 @@ import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useEffect, useRef, useState, useMemo, useCallback, memo, forwardRef } from 'react';
 import {
   getEventPhotos, getPhotoUrls, getUploadUrl, processUpload, deletePhotos, reportUploadTiming,
-  getPhotoDownloadUrl, prepareZip, describeSkippedPhotos, isPhotoGoneError, DownloadCancelled, isDownloadCancelled, fetchServerNotifications, markServerNotificationsRead,
+  getPhotoDownloadUrl, prepareZip, getZipOrder, describeSkippedPhotos, isPhotoGoneError, DownloadCancelled, isDownloadCancelled, fetchServerNotifications, markServerNotificationsRead,
   deleteServerNotification, deleteAllServerNotifications, ServerNotification,
   checkAdminStatus, findMyPhotos, findMyPhotosReady,
 } from '../lib/api';
 import { chooseZip } from '../lib/zipChoice';
+import { zipFileName } from '../lib/zipName';
 import { usePhotoUrls, idsAroundRows } from '../lib/usePhotoUrls';
 import PhotoLightbox from '../components/PhotoLightbox';
 import { savePhotoToPhone, sharePhoto, androidFolderName } from '../lib/photoSave';
@@ -2685,7 +2686,7 @@ export default function EventScreen() {
     const allMissing: string[] = [];
     const allUnreadable: string[] = [];
     const BATCH_SIZE = 50;
-    const totalBatches = Math.ceil(ids.length / BATCH_SIZE);
+    let totalBatches = Math.ceil(ids.length / BATCH_SIZE);
     downloadCancelledRef.current = false;
     setDownloadMode('zip');
     setDownloadingBulk(true);
@@ -2694,14 +2695,23 @@ export default function EventScreen() {
     // before the loop below resets it.
     setZipBytes(null);
     let savedBatches = 0;
+    // ⭐ 2026-12-07 ([zip-part-order] Point 2, the user's "Yes"): ZIP 1 holds the
+    // oldest — the server's one order (lib/api.ts getZipOrder; no answer → the
+    // order as chosen); names "<event> - <time tapped> - Part 1 of 7.zip"
+    // (lib/zipName.ts), one time for every ZIP of this download.
+    const tappedAt = new Date();
     try {
+      // Cancel aborts this wait too (zipAbortRef), and a Cancel during it ends
+      // as "Download cancelled", never as "Download complete" (review, 2026-12-07).
+      zipAbortRef.current = new AbortController();
+      const order = (await getZipOrder(slug, ids, zipAbortRef.current.signal)) ?? ids;
+      if (downloadCancelledRef.current) throw new DownloadCancelled();
+      totalBatches = Math.ceil(order.length / BATCH_SIZE);
       for (let i = 0; i < totalBatches; i++) {
         if (downloadCancelledRef.current) break;
         setDownloadProgress({ current: i + 1, total: totalBatches });
-        const batchIds = ids.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE);
-        const filename = totalBatches > 1
-          ? `${slug}-photos-part${i + 1}of${totalBatches}.zip`
-          : `${slug}-photos.zip`;
+        const batchIds = order.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE);
+        const filename = zipFileName(params.name, i + 1, totalBatches, tappedAt);
         setZipBytes(null); // next part is being built again — spinner, not bar
         // A fresh controller per part: aborting one must not poison the next.
         zipAbortRef.current = new AbortController();

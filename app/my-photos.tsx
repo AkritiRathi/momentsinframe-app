@@ -22,8 +22,9 @@ const MediaStore = Platform.OS === 'android' ? require('media-store').default : 
 // (project_prelaunch_tidyup.md). Unused since the iPhone save chain moved to lib/photoSave.ts.
 // let PhotoSaver: { saveToPhotos: (fileUri: string, dateTakenMs: number, albumName: string) => Promise<string | null> } | null = null;
 // try { PhotoSaver = require('photo-saver').default; } catch {}
-import { findMyPhotos, findMyPhotosOpen, prepareZip, describeSkippedPhotos, isPhotoGoneError, DownloadCancelled, isDownloadCancelled } from '../lib/api';
+import { findMyPhotos, findMyPhotosOpen, prepareZip, getZipOrder, describeSkippedPhotos, isPhotoGoneError, DownloadCancelled, isDownloadCancelled } from '../lib/api';
 import { chooseZip } from '../lib/zipChoice';
+import { zipFileName } from '../lib/zipName';
 import { usePhotoUrls, idsAroundRows } from '../lib/usePhotoUrls';
 import PhotoLightbox from '../components/PhotoLightbox';
 import PhotoActionRow from '../components/PhotoActionRow';
@@ -937,18 +938,25 @@ export default function MyPhotosScreen() {
     setDownloadProgress({ current: 0, total: batchCount });
     setZipBytes(null);
     setDownloadingBulk(true);
-    const batches = chunk(ids, 50);
+    let batches = chunk(ids, 50);
     // ⚠ Declared ABOVE the try so the catch can read them — the shape
     // event.tsx already uses. Counts parts that ACTUALLY saved.
     let savedBatches = 0;
+    // ⭐ 2026-12-07 ([zip-part-order] Point 2, the user's "Yes"): ZIP 1 holds the
+    // oldest (lib/api.ts getZipOrder; no answer → the order as chosen); names
+    // "<event> - <time tapped> - Part 1 of 7.zip" (lib/zipName.ts).
+    const tappedAt = new Date();
     try {
+      // Cancel aborts this wait too (zipAbortRef), and a Cancel during it ends
+      // as "Download cancelled", never as "Download complete" (review, 2026-12-07).
+      zipAbortRef.current = new AbortController();
+      batches = chunk((await getZipOrder(slug, ids, zipAbortRef.current.signal)) ?? ids, 50);
+      if (downloadCancelledRef.current) throw new DownloadCancelled();
       for (let i = 0; i < batches.length; i++) {
         if (downloadCancelledRef.current) break;
         setDownloadProgress({ current: i + 1, total: batches.length });
         setZipBytes(null); // this part is being built — spinner, not bar
-        const filename = batches.length > 1
-          ? `${slug}-photos-part${i + 1}of${batches.length}.zip`
-          : `${slug}-photos.zip`;
+        const filename = zipFileName(eventName, i + 1, batches.length, tappedAt);
         zipAbortRef.current = new AbortController();
         const tPerfZip = Date.now(); // ⏱ PERF
         const zipRes = await prepareZip(slug, batches[i], idPhone, zipAbortRef.current.signal);

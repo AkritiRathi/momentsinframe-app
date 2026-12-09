@@ -1,14 +1,17 @@
-import React, { useState, useEffect, memo, forwardRef, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile): also imported here until then — memo, forwardRef
 import {
   View, Text, TouchableOpacity, Pressable, Modal, ActivityIndicator,
   Image, Dimensions, Platform, StyleSheet,
 } from 'react-native';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Image as ExpoImage } from 'expo-image';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+// import { Image as ExpoImage } from 'expo-image';
 import LogoScreen, { useLogoCover } from '../components/LogoScreen';
 import { FlashList, FlashListRef } from '@shopify/flash-list';
 import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
-import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+// import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
 import {
   Gesture, GestureDetector, GestureHandlerRootView,
 } from 'react-native-gesture-handler';
@@ -40,12 +43,16 @@ import { useDeletePhotos } from '../lib/useDeletePhotos';
 import { markGalleryChanged, photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
 import { useReportMarks } from '../lib/useReportMarks';
 import { useReportPhoto } from '../lib/useReportPhoto';
-import ReportedMark from '../components/ReportedMark';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+// import ReportedMark from '../components/ReportedMark';
+import PhotoTile from '../components/PhotoTile';
+import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const GAP = 2;
-const THUMB_SIZE = (SCREEN_WIDTH - GAP * 2) / 3;
+// The grid size: the ONE shared place since 2026-12-09 (lib/photoGrid.ts) — the same numbers this screen always used.
+const GAP = GRID_GAP;
+const THUMB_SIZE = GRID_THUMB_SIZE;
 const JPG_LIMIT = 40;
 // Plan C: a row counts as "on screen" as soon as any of it shows.
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 1, minimumViewTime: 100 };
@@ -93,47 +100,8 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return result;
 }
 
-type ThumbProps = {
-  photoId: string;
-  flatIndex: number;
-  thumbUrl: string | null;
-  isSelected: boolean;
-  isReported: boolean;
-  mode: 'normal' | 'delete' | 'download';
-  onPress: (photoId: string, flatIndex: number) => void;
-  onLongPress: (photoId: string) => void;
-};
-
-const PhotoThumb = memo(forwardRef<View, ThumbProps>(function PhotoThumb({
-  photoId, flatIndex, thumbUrl, isSelected, isReported, mode, onPress, onLongPress,
-}, ref) {
-  const pulseRef = useRef<PulseHandle>(null);
-  return (
-    <TouchableOpacity
-      ref={ref as any}
-      style={styles.thumb}
-      onPress={() => onPress(photoId, flatIndex)}
-      onLongPress={() => { if (mode === 'normal') pulseRef.current?.pulse(); onLongPress(photoId); }}
-      delayLongPress={350}
-      activeOpacity={0.85}
-    >
-      {/* ⭐ Long-press pulse (2026-12-08, components/LongPressPulse.tsx) — visual only. */}
-      <LongPressPulse ref={pulseRef}>
-      {thumbUrl
-        ? <ExpoImage source={{ uri: thumbUrl }} style={styles.thumbImage} contentFit="cover" cachePolicy="memory-disk" recyclingKey={photoId} onLoadStart={() => perfView.thumbStart(thumbUrl)} onLoad={() => perfView.thumbLoaded(thumbUrl)} /* ⏱ PERF */ />
-        : <View style={styles.thumbSkeleton} />
-      }
-      {isReported && <ReportedMark />}
-      {mode !== 'normal' && (
-        <View style={[styles.checkbox, isSelected && styles.checkboxSelected]}>
-          {isSelected && <Text style={styles.checkboxTick}>✓</Text>}
-        </View>
-      )}
-      </LongPressPulse>
-    </TouchableOpacity>
-  );
-}));
-PhotoThumb.displayName = 'PhotoThumb';
+// The photo tile: since 2026-12-09 the ONE shared tile, components/PhotoTile.tsx
+// ([universal-grid] stage 1). This screen's own PhotoThumb was replaced by it.
 
 export default function GuestUploadsScreen() {
   const params = useLocalSearchParams<{
@@ -1172,24 +1140,25 @@ export default function GuestUploadsScreen() {
       return (
         <View style={styles.photoRow}>
           {item.photos.map((photo, colIdx) => (
-            <PhotoThumb
+            <PhotoTile
               key={photo.id}
               ref={(r: any) => {
                 if (r) photoRefsMap.current.set(photo.id, r);
                 else photoRefsMap.current.delete(photo.id);
               }}
               photoId={photo.id}
-              flatIndex={item.startIndex + colIdx}
+              index={item.startIndex + colIdx}
               thumbUrl={photoUrls[photo.id]?.thumbUrl ?? null}
               isSelected={selected.has(photo.id)}
               isReported={!!reportMarks[photo.id]?.mark}
-              mode={mode}
+              selecting={mode !== 'normal'}
+              timed /* ⏱ PERF */
               onPress={handleThumbPress}
               onLongPress={handleThumbLongPress}
             />
           ))}
           {item.photos.length < 3 && Array.from({ length: 3 - item.photos.length }).map((_, i) => (
-            <View key={`empty-${i}`} style={[styles.thumb, { backgroundColor: 'transparent' }]} />
+            <View key={`empty-${i}`} style={{ width: THUMB_SIZE, height: THUMB_SIZE }} />
           ))}
         </View>
       );
@@ -1454,12 +1423,18 @@ const styles = StyleSheet.create({
   groupCircleSelected: { backgroundColor: Colors.accent, borderColor: Colors.accent },
   groupCircleTick: { fontSize: 11, fontWeight: '800', color: '#fff' },
   photoRow: { flexDirection: 'row', gap: GAP, marginTop: GAP },
-  thumb: { width: THUMB_SIZE, height: THUMB_SIZE, backgroundColor: '#1a1a1a' },
-  thumbImage: { width: '100%', height: '100%' },
-  thumbSkeleton: { flex: 1, backgroundColor: '#252525' },
-  checkbox: { position: 'absolute', top: 5, right: 5, width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: 'rgba(255,255,255,0.8)', backgroundColor: 'rgba(255,255,255,0.5)', alignItems: 'center', justifyContent: 'center' },
-  checkboxSelected: { backgroundColor: Colors.background, borderColor: Colors.white },
-  checkboxTick: { fontSize: 11, fontWeight: '800', color: Colors.white },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // thumb: { width: THUMB_SIZE, height: THUMB_SIZE, backgroundColor: '#1a1a1a' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // thumbImage: { width: '100%', height: '100%' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // thumbSkeleton: { flex: 1, backgroundColor: '#252525' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // checkbox: { position: 'absolute', top: 5, right: 5, width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: 'rgba(255,255,255,0.8)', backgroundColor: 'rgba(255,255,255,0.5)', alignItems: 'center', justifyContent: 'center' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // checkboxSelected: { backgroundColor: Colors.background, borderColor: Colors.white },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // checkboxTick: { fontSize: 11, fontWeight: '800', color: Colors.white },
 
   // States
   centerBox: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },

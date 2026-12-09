@@ -1,14 +1,18 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
-  View, Text, TouchableOpacity, Pressable, StyleSheet, FlatList, Image, Modal,
-  ActivityIndicator, Dimensions,
+  View, Text, TouchableOpacity, Pressable, StyleSheet, FlatList, Modal,
+  ActivityIndicator,
 } from 'react-native';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile): also imported here until then — Image, Dimensions
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView, Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
 import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
-import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+// import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
+import PhotoTile from '../components/PhotoTile';
+import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { Colors } from '../constants/colors';
 import PhotoLightbox, { type LightboxBusy } from '../components/PhotoLightbox';
 import { useAlert } from '../lib/useAlert';
@@ -59,8 +63,11 @@ export default function RecycleBinScreen() {
   const [busyKind, setBusyKind] = useState<LightboxBusy>(null);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
-  const screenW = Dimensions.get('window').width;
-  const cell = Math.floor(screenW / COLS);
+  // ⭐ The Event screen's tile size and 2-px gaps since 2026-12-09 ([universal-grid] decision 1,
+  // lib/photoGrid.ts). [Was: cell = Math.floor(screen width / 3), each photo padded by 1 px.]
+  // ⛔ Protected item 5: the drag below finds the photo under the finger by steps of ONE
+  // photo + ONE gap (each row starts with its gap above it), so `cell` is that step.
+  const cell = GRID_THUMB_SIZE + GRID_GAP;
 
   // ⭐ DRAG-TO-SELECT + SCROLL WHILE DRAGGING (2026-12-08, [event-scroll-change]
   // point 5, the user's "Yes"; protected item 5 — memory project_drag_select_fix.md).
@@ -91,8 +98,9 @@ export default function RecycleBinScreen() {
   // opened select mode keeps SELECTING (as the Event screen's pressOpenedSelectRef);
   // without it the photo just ticked by the long press was unticked.
   const pressOpenedRef = useRef(false);
-  // Long-press pulse handles, one per photo tile (2026-12-08, components/LongPressPulse.tsx).
-  const pulseRefs = useRef(new Map<string, PulseHandle>());
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // // Long-press pulse handles, one per photo tile (2026-12-08, components/LongPressPulse.tsx).
+  // const pulseRefs = useRef(new Map<string, PulseHandle>());
 
   // The photo under the finger: the grid is plain 3 columns of equal squares.
   const indexAtPoint = (absX: number, absY: number): number | null => {
@@ -387,6 +395,7 @@ export default function RecycleBinScreen() {
             data={photos}
             keyExtractor={p => p.id}
             numColumns={COLS}
+            columnWrapperStyle={{ gap: GRID_GAP, marginTop: GRID_GAP }}
             contentContainerStyle={{ paddingBottom: 16 }}
             onScroll={e => { scrollOffsetRef.current = e.nativeEvent.contentOffset.y; }}
             scrollEventThrottle={16}
@@ -395,16 +404,21 @@ export default function RecycleBinScreen() {
               const isSel = selected.has(item.id);
               const mine = isMine(item);
               return (
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  style={{ width: cell, height: cell, padding: 1 }}
+                <PhotoTile
+                  photoId={item.id}
+                  index={index}
+                  thumbUrl={item.thumbUrl ?? item.displayUrl}
+                  selecting={selectMode}
+                  isSelected={isSel}
+                  canSelect={mine}
+                  // ⭐ The same tick and the same 0.35 s long press as the other three
+                  // screens since 2026-12-09 (the user: "Yes for both"). [Was: its own larger
+                  // gold tick and React Native's default 0.5 s long press.]
                   onPress={() => (selectMode ? (mine && toggle(item.id)) : setViewerIndex(index))}
                   onPressIn={() => { pressOpenedRef.current = false; }}
-                  onLongPress={() => { if (!selectMode && mine) { pulseRefs.current.get(item.id)?.pulse(); pressOpenedRef.current = true; setSelectMode(true); toggle(item.id); } }}
+                  onLongPress={() => { if (!selectMode && mine) { pressOpenedRef.current = true; setSelectMode(true); toggle(item.id); } }}
                 >
-                  {/* ⭐ Long-press pulse (2026-12-08) — visual only. */}
-                  <LongPressPulse ref={r => { if (r) pulseRefs.current.set(item.id, r); else pulseRefs.current.delete(item.id); }}>
-                  <Image source={{ uri: item.thumbUrl ?? item.displayUrl }} style={[styles.thumb, isSel && styles.thumbSelected]} />
+                  {/* The bin's own tags, moved unchanged into the shared tile (2026-12-09). */}
                   {/* Bottom-left, stacked: "Deleted by …" just above "N days
                       left" (the user, 2026-11-01). */}
                   <View style={styles.bottomTags}>
@@ -424,11 +438,6 @@ export default function RecycleBinScreen() {
                       <Text style={styles.daysText}>{daysLeftLabel(item.goneAt)}</Text>
                     </View>
                   </View>
-                  {selectMode && mine && (
-                    <View style={[styles.check, isSel && styles.checkOn]}>
-                      {isSel && <Text style={styles.checkMark}>✓</Text>}
-                    </View>
-                  )}
                   {/* 🔒 ALWAYS on a read-only photo, in the tick circle's
                       corner (the user, 2026-11-01). NOT greyed out: dimmed
                       means BLOCKED and nothing else (convention 2026-10-21). */}
@@ -444,8 +453,7 @@ export default function RecycleBinScreen() {
                       <Text style={styles.byText}>From Admin</Text>
                     </View>
                   )}
-                  </LongPressPulse>
-                </TouchableOpacity>
+                </PhotoTile>
               );
             }}
           />
@@ -525,18 +533,23 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', paddingTop: 60, paddingHorizontal: 32 },
   emptyTitle: { fontSize: 16, fontWeight: '700', color: Colors.white, marginBottom: 8 },
   emptyText: { fontSize: 14, color: Colors.textMuted, textAlign: 'center', lineHeight: 20 },
-  thumb: { width: '100%', height: '100%', backgroundColor: '#1A1A1A' },
-  thumbSelected: { opacity: 0.6 },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // thumb: { width: '100%', height: '100%', backgroundColor: '#1A1A1A' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // thumbSelected: { opacity: 0.6 },
   byText: { fontSize: 10, fontWeight: '600', color: Colors.white },
   bottomTags: { position: 'absolute', left: 5, right: 5, bottom: 5, alignItems: 'flex-start', gap: 3 },
   tagPill: { backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, maxWidth: '100%' },
   fromAdmin: { position: 'absolute', top: 6, left: 6, backgroundColor: 'rgba(0,0,0,0.7)', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
   daysText: { fontSize: 10, color: Colors.white, fontWeight: '600' },
-  check: { position: 'absolute', top: 6, right: 6, width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: Colors.white, backgroundColor: 'rgba(0,0,0,0.3)', alignItems: 'center', justifyContent: 'center' },
-  checkOn: { backgroundColor: Colors.accent, borderColor: Colors.accent },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // check: { position: 'absolute', top: 6, right: 6, width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: Colors.white, backgroundColor: 'rgba(0,0,0,0.3)', alignItems: 'center', justifyContent: 'center' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // checkOn: { backgroundColor: Colors.accent, borderColor: Colors.accent },
   lock: { position: 'absolute', top: 6, right: 6, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
   lockText: { fontSize: 11 },
-  checkMark: { fontSize: 13, fontWeight: '800', color: Colors.background },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // checkMark: { fontSize: 13, fontWeight: '800', color: Colors.background },
   // Same sizes as Guest Uploads' select bar (app/guest-uploads.tsx styles).
   btnRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8 },
   selectBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, backgroundColor: Colors.background, gap: 8 },

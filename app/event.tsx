@@ -7,7 +7,8 @@ import {
 import { NavRow, ExpandRow, SubRow, SettingsHeader, SETTINGS_PAGE_MARGIN, rowStyles } from '../components/SettingsRows';
 import PhotoActionRow from '../components/PhotoActionRow';
 import { FlashList } from '@shopify/flash-list';
-import { Image as ExpoImage } from 'expo-image';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+// import { Image as ExpoImage } from 'expo-image';
 import LogoScreen, { useLogoCover } from '../components/LogoScreen';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -17,7 +18,8 @@ import * as SecureStore from 'expo-secure-store';
 import RNFetchBlob from 'react-native-blob-util';
 import { GestureDetector, Gesture, GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
 import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
-import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+// import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, runOnJS } from 'react-native-reanimated';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 let BackgroundUpload: { startService: (t: string, d: string) => Promise<void>; updateService: (t: string, d: string, p: number, m: number) => Promise<void>; stopService: () => Promise<void>; isRunning: () => boolean } | null = null;
@@ -29,7 +31,8 @@ try { BackgroundUpload = require('background-upload').default; } catch {}
 // try { PhotoSaver = require('photo-saver').default; PhotoSaverError = 'ok'; } catch (e: any) { PhotoSaverError = String(e?.message ?? e); }
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
-import { useEffect, useRef, useState, useMemo, useCallback, memo, forwardRef } from 'react';
+import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile): also imported here until then — memo, forwardRef
 import {
   getEventPhotos, getPhotoUrls, getUploadUrl, processUpload, deletePhotos, reportUploadTiming,
   getPhotoDownloadUrl, describeSkippedPhotos, isPhotoGoneError, fetchServerNotifications, markServerNotificationsRead,
@@ -63,13 +66,17 @@ import { useDeletePhotos } from '../lib/useDeletePhotos';
 import { useReportMarks } from '../lib/useReportMarks';
 import { useReportPhoto } from '../lib/useReportPhoto';
 import { REPORT_TEXT, isReportNotice } from '../lib/reports';
-import ReportedMark from '../components/ReportedMark';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+// import ReportedMark from '../components/ReportedMark';
+import PhotoTile from '../components/PhotoTile';
+import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { consumeGalleryRestored, photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
-const GAP = 2;
-const THUMB_SIZE = (SCREEN_WIDTH - GAP * 2) / 3;
+// The grid size: the ONE shared place since 2026-12-09 (lib/photoGrid.ts) — the same numbers this screen always used.
+const GAP = GRID_GAP;
+const THUMB_SIZE = GRID_THUMB_SIZE;
 
 // Two caps that are each SHOWN to the guest and ENFORCED in code. They live
 // here because both were previously written as a bare 40 in more than one
@@ -868,56 +875,8 @@ async function backgroundUploadTask(): Promise<void> {
   _bgCompleteCb?.(finished(results), preSkipped);
 }
 
-type PhotoThumbProps = {
-  photoId: string;
-  photoIndex: number;
-  section: 'main' | 'other';
-  thumbUrl: string | null;
-  isSelected: boolean;
-  isNew: boolean;
-  isReported: boolean;
-  selectMode: boolean;
-  deleteMode: boolean;
-  onPress: (photoId: string, index: number, section: 'main' | 'other') => void;
-  onLongPress: (photoId: string) => void;
-};
-
-const PhotoThumb = memo(forwardRef<View, PhotoThumbProps>(function PhotoThumb({
-  photoId, photoIndex, section, thumbUrl, isSelected, isNew, isReported, selectMode, deleteMode, onPress, onLongPress,
-}, ref) {
-  const pulseRef = useRef<PulseHandle>(null);
-  return (
-    <TouchableOpacity
-      ref={ref as any}
-      style={styles.thumb}
-      onPress={() => onPress(photoId, photoIndex, section)}
-      onLongPress={() => { if (!selectMode && !deleteMode) pulseRef.current?.pulse(); onLongPress(photoId); }}
-      delayLongPress={350}
-      activeOpacity={0.85}
-    >
-      {/* ⭐ Long-press pulse (2026-12-08, components/LongPressPulse.tsx) — visual only. */}
-      <LongPressPulse ref={pulseRef}>
-      {thumbUrl
-        ? <ExpoImage source={{ uri: thumbUrl }} style={styles.thumbImage} contentFit="cover" cachePolicy="memory-disk" recyclingKey={photoId} onLoadStart={() => perfView.thumbStart(thumbUrl)} onLoad={() => perfView.thumbLoaded(thumbUrl)} /* ⏱ PERF */ />
-        : <View style={styles.thumbSkeleton} />
-      }
-      {isNew && !selectMode && !deleteMode && (
-        <View style={styles.newBadge}>
-          <Text style={styles.newBadgeText}>New</Text>
-        </View>
-      )}
-      {isReported && <ReportedMark />}
-      {(selectMode || deleteMode) && (
-        <View style={[styles.checkbox, isSelected && styles.checkboxSelected]}>
-          {isSelected && <Text style={styles.checkboxTick}>✓</Text>}
-        </View>
-      )}
-      </LongPressPulse>
-    </TouchableOpacity>
-  );
-}));
-
-PhotoThumb.displayName = 'PhotoThumb';
+// The photo tile: since 2026-12-09 the ONE shared tile, components/PhotoTile.tsx
+// ([universal-grid] stage 1). This screen's own PhotoThumb was replaced by it.
 
 export default function EventScreen() {
   const router = useRouter();
@@ -3193,21 +3152,21 @@ export default function EventScreen() {
   function renderThumb(photo: Photo, index: number, section: 'main' | 'other') {
     const urls = photoUrls[photo.id];
     return (
-      <PhotoThumb
+      <PhotoTile
         key={photo.id}
         ref={(r) => {
           if (r) photoRefsMap.current.set(photo.id, r);
           else photoRefsMap.current.delete(photo.id);
         }}
         photoId={photo.id}
-        photoIndex={index}
+        index={index}
         section={section}
         thumbUrl={urls?.thumbUrl ?? null}
         isSelected={selected.has(photo.id)}
         isNew={newlyUploadedIds.has(photo.id) || newPhotoIds.has(photo.id)}
         isReported={!!reportMarks[photo.id]?.mark}
-        selectMode={selectMode}
-        deleteMode={deleteMode}
+        selecting={selectMode || deleteMode}
+        timed /* ⏱ PERF */
         onPress={handleThumbPress}
         onLongPress={handleThumbLongPress}
       />
@@ -4533,16 +4492,24 @@ const styles = StyleSheet.create({
 
   // Photo grid
   photoRow: { flexDirection: 'row', gap: GAP, marginTop: GAP },
-  thumb: { width: THUMB_SIZE, height: THUMB_SIZE, backgroundColor: '#1a1a1a' },
-  newBadge: { position: 'absolute', top: 5, left: 5, backgroundColor: '#22C55E', borderRadius: 99, paddingHorizontal: 6, paddingVertical: 2 },
-  newBadgeText: { fontSize: 9, fontWeight: '800', color: '#fff', letterSpacing: 0.3 },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // thumb: { width: THUMB_SIZE, height: THUMB_SIZE, backgroundColor: '#1a1a1a' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // newBadge: { position: 'absolute', top: 5, left: 5, backgroundColor: '#22C55E', borderRadius: 99, paddingHorizontal: 6, paddingVertical: 2 },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // newBadgeText: { fontSize: 9, fontWeight: '800', color: '#fff', letterSpacing: 0.3 },
   newSectionBadge: { backgroundColor: '#22C55E', borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
   newSectionBadgeText: { fontSize: 11, fontWeight: '700', color: '#fff', letterSpacing: 0.2 },
-  thumbImage: { width: '100%', height: '100%' },
-  thumbSkeleton: { flex: 1, backgroundColor: '#252525' },
-  checkbox: { position: 'absolute', top: 5, right: 5, width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: 'rgba(255,255,255,0.8)', backgroundColor: 'rgba(255,255,255,0.5)', alignItems: 'center', justifyContent: 'center' },
-  checkboxSelected: { backgroundColor: Colors.background, borderColor: Colors.white },
-  checkboxTick: { fontSize: 11, fontWeight: '800', color: Colors.white },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // thumbImage: { width: '100%', height: '100%' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // thumbSkeleton: { flex: 1, backgroundColor: '#252525' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // checkbox: { position: 'absolute', top: 5, right: 5, width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: 'rgba(255,255,255,0.8)', backgroundColor: 'rgba(255,255,255,0.5)', alignItems: 'center', justifyContent: 'center' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // checkboxSelected: { backgroundColor: Colors.background, borderColor: Colors.white },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
+  // checkboxTick: { fontSize: 11, fontWeight: '800', color: Colors.white },
 
   // Empty state
   empty: { alignItems: 'center', paddingTop: 60, paddingHorizontal: 32 },

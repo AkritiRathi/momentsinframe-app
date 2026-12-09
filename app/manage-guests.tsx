@@ -169,7 +169,10 @@ export default function ManageGuestsScreen() {
   // account"). Search finds it by what it shows ("Unknown User", "Deleted
   // Accounts") — if you can see it, you can search it. Opens those photos in
   // Guest Uploads.
-  const unknownRow = unknown && unknown.people >= 1 && matchesPersonSearch(search, '', 'Unknown User', 'Deleted Accounts') ? (
+  // ⭐ 2026-12-10 (the user: "I do not want the Unknown User do be displayed until it has at-least 1
+  // photo" → "4. Yes"): shown only when the deleted accounts left at least 1 photo.
+  // [Was: unknown.people >= 1 — once at least 1 person deleted their account, 2026-12-02.]
+  const unknownRow = unknown && unknown.photos >= 1 && matchesPersonSearch(search, '', 'Unknown User', 'Deleted Accounts') ? (
     <TouchableOpacity key="unknown-user" style={styles.row} activeOpacity={0.7}
       onPress={() => router.push({ pathname: '/guest-uploads', params: { slug: params.slug, adminPhone: params.userMobile || params.adminPhone || '', viewerRole: params.viewerRole, guestMobile: '', guestName: 'Unknown User', guestRole: 'user', guestContactName: 'Deleted Accounts', eventName: params.eventName ?? '', unknownUser: '1' } })}>
       <View style={styles.guestInfo}>

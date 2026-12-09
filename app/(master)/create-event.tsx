@@ -39,6 +39,7 @@ export default function CreateEventScreen() {
   // ⭐ "Photographer's photos event" (2026-11-11, the user): ONE switch, off by
   // default, chosen here and never changed afterwards (the server refuses it).
   const [photographersPhotos, setPhotographersPhotos] = useState(false);
+  const [albumInfoOpen, setAlbumInfoOpen] = useState(false); // the ⓘ's points (2026-12-10)
 
   // ⭐ Invite only and View only are NOT chosen here any more (2026-11-06,
   // the user's decision): every new event starts open with uploads allowed,
@@ -157,8 +158,15 @@ export default function CreateEventScreen() {
                 (2026-11-16, the user: "Manage Event → Event Settings is only
                 mentioned once" — the info box below says it). */}
             <View style={{ marginBottom: 12 }}>
+            {/* ⭐ 2026-12-10 (the user: "I want a superscript \"i\" to be displayed here also for
+                \"Complete event photos\" so any one knows when turned on what will it do and that
+                they cannot change it later" → "3. Yes"): the ⓘ opens the points whether the
+                switch is on or off (as Event Settings); when on they show as before. */}
             <SwitchRow
               label={ALBUM_EVENT_NAME}
+              infoNode={<BulletLines lines={ALBUM_EVENT_BULLETS_CREATE} />}
+              infoOpen={albumInfoOpen && !photographersPhotos}
+              onInfoPress={() => setAlbumInfoOpen(o => !o)}
               extra={photographersPhotos ? <BulletLines lines={ALBUM_EVENT_BULLETS_CREATE} /> : undefined}
               value={photographersPhotos}
               onValueChange={setPhotographersPhotos}

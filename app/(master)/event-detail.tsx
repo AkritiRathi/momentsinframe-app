@@ -8,10 +8,10 @@ import { Clipboard } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import * as Contacts from 'expo-contacts';
 import { getOrganiserPassword } from '../../lib/auth';
-import { getUserProfile } from '../../lib/storage';
+import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
 import { showPermissionDeniedAlert, shouldShowDeniedAlert } from '../../lib/priming';
 import { useAppPermission } from '../../lib/permissions';
-import { organiserLogin, extendEvent, deleteEvent, listCoadmins, addCoadmin, removeCoadmin, updateEventSettings, listAllowedGuests, addAllowedGuests, removeAllowedGuest, listJoinedGuestsForUser, setGuestBlocked, getFindMyPhotosStatus, getReportedCount, FindMyPhotosStatus } from '../../lib/api';
+import { joinEvent, organiserLogin, extendEvent, deleteEvent, listCoadmins, addCoadmin, removeCoadmin, updateEventSettings, listAllowedGuests, addAllowedGuests, removeAllowedGuest, listJoinedGuestsForUser, setGuestBlocked, getFindMyPhotosStatus, getReportedCount, FindMyPhotosStatus } from '../../lib/api';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
@@ -1044,7 +1044,27 @@ export default function EventDetailScreen() {
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.openBtn}
-          onPress={() => router.push({
+          onPress={async () => {
+            // The same preparation the My Events card's "Open Event →" did (removed
+            // 2026-12-10): the event saved to this phone's event list + the owner read fresh.
+            let ownerPhone = params.organiserPhone ?? '';
+            try {
+              const fresh = await joinEvent(params.join_code, params.organiserPhone || undefined);
+              if (!fresh.error && fresh.event?.owner_phone) {
+                ownerPhone = fresh.event.owner_phone;
+                await saveJoinedEvent({
+                  slug: params.slug,
+                  name: params.name,
+                  expiresAt: params.expires_at,
+                  joinCode: params.join_code,
+                  createdAt: params.created_at,
+                  allowGuestDelete,
+                  isOrganiser: true,
+                  ownerPhone,
+                });
+              }
+            } catch {}
+            router.push({
             pathname: '/event',
             params: {
               slug: params.slug,
@@ -1057,9 +1077,10 @@ export default function EventDetailScreen() {
               viewOnly: viewOnly ? 'true' : 'false',
               role: 'organiser',
               joinCode: params.join_code,
-              ownerPhone: params.organiserPhone ?? '',
+              ownerPhone,
             },
-          })}
+          });
+          }}
         >
           <Text style={styles.openBtnText}>Open Event</Text>
         </TouchableOpacity>

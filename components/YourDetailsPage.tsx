@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/colors';
 import { SettingsHeader, NavRow, SETTINGS_PAGE_MARGIN } from './SettingsRows';
 import HintTextInput from './HintTextInput';
+import OrganiserPasswordPopup, { PwStart } from './OrganiserPasswordPopup';
 import { saveUserProfile, UserProfile } from '../lib/storage';
 import { saveOrganiserSession } from '../lib/auth';
 import {
@@ -57,7 +58,8 @@ const lettersOnly = (v: string) => v.replace(/[^a-zA-Z ]/g, '');
 const shown = (v: string) => v.replace(/\s+/g, ' ').trim().toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
 
 type Leave = 'close' | 'logout' | 'delete';
-type Pw = 'create' | 'change' | 'forgot-send' | 'forgot-verify' | 'forgot-reset' | null;
+// Which pop-up is open; its steps live in components/OrganiserPasswordPopup.tsx (2026-12-10).
+type Pw = PwStart | null;
 
 export default function YourDetailsPage({ visible, profile, isWhitelisted, onClose, onProfileSaved, onLogout, onDelete }: {
   visible: boolean;
@@ -107,13 +109,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
 
   // Password pop-up
   const [pw, setPw] = useState<Pw>(null);
-  const [pwCurrent, setPwCurrent] = useState('');
-  const [pwNew, setPwNew] = useState('');
-  const [pwConfirm, setPwConfirm] = useState('');
-  const [pwOtp, setPwOtp] = useState('');
-  const [show, setShow] = useState({ current: false, next: false, confirm: false });
-  const [pwError, setPwError] = useState('');
-  const [pwBusy, setPwBusy] = useState(false);
+  const [pwBusy, setPwBusy] = useState(false); // reported by the pop-up
   const [pwDone, setPwDone] = useState('');
 
   // Fresh every time the page opens.
@@ -294,120 +290,18 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
     carryOn(then);
   }
 
-  // ---- Password pop-ups (the same server steps as before) ----
+  // ---- Password pop-ups: the steps moved UNCHANGED to the shared
+  // components/OrganiserPasswordPopup.tsx (2026-12-10, also used by Organiser Login). ----
   function openPw(kind: 'create' | 'change') {
     Keyboard.dismiss();
-    setPwCurrent(''); setPwNew(''); setPwConfirm(''); setPwOtp('');
-    setShow({ current: false, next: false, confirm: false });
-    setPwError(''); setPwDone('');
+    setPwDone('');
     setPw(kind);
-  }
-
-  function checkNewPassword(): boolean {
-    if (!pwNew.trim() || !pwConfirm.trim()) { setPwError('Please fill in all fields.'); return false; }
-    if (pwNew.trim().length < 6) { setPwError('New password must be at least 6 characters.'); return false; }
-    if (pwNew.trim() !== pwConfirm.trim()) { setPwError('Passwords do not match.'); return false; }
-    return true;
-  }
-
-  async function savePw() {
-    if (!profile) return;
-    setPwError('');
-    if (pw === 'change' && !pwCurrent.trim()) { setPwError('Please fill in all fields.'); return; }
-    if (!checkNewPassword()) return;
-    setPwBusy(true);
-    try {
-      let result: { error?: string } | undefined;
-      // As before: Change trimmed (old ⚙️ box); Create and Reset did not
-      // (old Organiser login page) — kept exactly, so a password still matches
-      // what is typed at Organiser login.
-      const newPw = pw === 'change' ? pwNew.trim() : pwNew;
-      if (pw === 'create') result = await organiserSetup(profile.mobile, `${saved.first} ${saved.last}`, newPw);
-      else if (pw === 'change') result = await organiserChangePassword(profile.mobile, pwCurrent.trim(), newPw);
-      else result = await organiserResetPassword(profile.mobile, newPw);
-      if (result?.error) { setPwError(result.error); return; }
-      await saveOrganiserSession(newPw);
-      setHasPassword(true);
-      setPw(null);
-      setPwDone(pw === 'create' ? 'Organiser password created.' : 'Organiser password updated successfully.');
-    } catch {
-      setPwError('Something went wrong. Please check your connection and try again.');
-    } finally {
-      setPwBusy(false);
-    }
-  }
-
-  async function sendCode() {
-    if (!profile) return;
-    setPwError(''); setPwBusy(true);
-    try {
-      await sendOtp(`91${profile.mobile}`);
-      setPwOtp('');
-      setPw('forgot-verify');
-    } catch {
-      setPwError('Could not send OTP. Please try again.');
-    } finally {
-      setPwBusy(false);
-    }
-  }
-
-  async function checkCode() {
-    if (!profile) return;
-    if (pwOtp.length !== 6) { setPwError('Please enter the 6-digit code sent to your WhatsApp.'); return; }
-    setPwError(''); setPwBusy(true);
-    try {
-      await verifyOtp(`91${profile.mobile}`, pwOtp.trim());
-      setPwNew(''); setPwConfirm('');
-      setPw('forgot-reset');
-    } catch (err: any) {
-      const msg: string = err?.message ?? '';
-      setPwError(msg.toLowerCase().includes('expired')
-        ? 'This OTP has expired. Tap Resend OTP to get a new one.'
-        : 'The OTP you entered is incorrect. Please enter correct OTP.');
-    } finally {
-      setPwBusy(false);
-    }
   }
 
   const lines: { what: string; from: string; to: string }[] = [];
   if (!same(first, saved.first)) lines.push({ what: 'First name', from: saved.first, to: shown(first) });
   if (!same(last, saved.last)) lines.push({ what: 'Last name', from: saved.last, to: shown(last) });
   if (emailChanged) lines.push({ what: 'Email', from: savedEmail || '(none)', to: tidyEmail(email) || '(removed)' });
-
-  const eye = (key: 'current' | 'next' | 'confirm') => (
-    <TouchableOpacity style={styles.pwEye} onPress={() => setShow(s => ({ ...s, [key]: !s[key] }))}>
-      <Text>{show[key] ? '🙈' : '👁️'}</Text>
-    </TouchableOpacity>
-  );
-
-  function pwBox(value: string, set: (v: string) => void, hint: string, key: 'current' | 'next' | 'confirm', autoFocus = false) {
-    return (
-      <View style={styles.pwRow}>
-        <HintTextInput
-          containerStyle={{ flex: 1 }}
-          style={styles.pwInput}
-          value={value}
-          onChangeText={v => { set(v); setPwError(''); }}
-          hint={hint}
-          secureTextEntry={!show[key]}
-          autoCapitalize="none"
-          autoFocus={autoFocus}
-          // iPhone only (2026-12-05, the user: "why is there a pop up?????" → "Yes"):
-          // tell the iPhone not to offer "Use Strong Password?" / fill these boxes.
-          // (Android ignores textContentType.)
-          textContentType="oneTimeCode"
-          autoComplete="off"
-        />
-        {eye(key)}
-      </View>
-    );
-  }
-
-  const pwTitle = pw === 'create' ? 'Create Organiser Password'
-    : pw === 'change' ? 'Change Organiser Password'
-    : pw === 'forgot-send' ? 'Verify Identity'
-    : pw === 'forgot-verify' ? 'Enter OTP'
-    : 'Set New Password';
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={() => {
@@ -588,67 +482,20 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
           </View>
         )}
 
-        {/* Organiser password pop-up (Create / Change / Forgot) */}
-        {pw && (
-          <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-            <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-              <View style={styles.box}>
-                <Text style={styles.pwTitle}>{pwTitle}</Text>
-                {pw === 'forgot-send' && (
-                  <Text style={styles.pwText}>We'll send a one-time code to your registered WhatsApp number to verify it's you.</Text>
-                )}
-                {pw === 'forgot-verify' && (
-                  <>
-                    <Text style={styles.pwText}>Enter the 6-digit code sent to your WhatsApp number.</Text>
-                    <View style={styles.pwRow}>
-                      <HintTextInput
-                        containerStyle={{ flex: 1 }}
-                        style={styles.pwInput}
-                        value={pwOtp}
-                        onChangeText={v => { setPwOtp(v.replace(/[^0-9]/g, '')); setPwError(''); }}
-                        hint="6-digit code"
-                        keyboardType="number-pad"
-                        maxLength={6}
-                        autoFocus
-                      />
-                    </View>
-                  </>
-                )}
-                {pw === 'change' && pwBox(pwCurrent, setPwCurrent, 'Current password', 'current', true)}
-                {(pw === 'create' || pw === 'change' || pw === 'forgot-reset') && (
-                  <>
-                    {pwBox(pwNew, setPwNew, 'New password', 'next', pw !== 'change')}
-                    {pwBox(pwConfirm, setPwConfirm, 'Confirm new password', 'confirm')}
-                  </>
-                )}
-                {!!pwError && <Text style={styles.pwError}>{pwError}</Text>}
-                <View style={styles.pwBtns}>
-                  <TouchableOpacity style={styles.pwCancel} disabled={pwBusy} onPress={() => { setPw(null); setPwError(''); }}>
-                    <Text style={styles.pwCancelText}>Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.pwPrimary, pwBusy && { opacity: 0.6 }]}
-                    disabled={pwBusy}
-                    onPress={pw === 'forgot-send' ? sendCode : pw === 'forgot-verify' ? checkCode : savePw}
-                  >
-                    {pwBusy
-                      ? <ActivityIndicator color={Colors.background} />
-                      : <Text style={styles.pwPrimaryText}>{pw === 'forgot-send' ? 'Send OTP' : pw === 'forgot-verify' ? 'Verify' : 'Save'}</Text>}
-                  </TouchableOpacity>
-                </View>
-                {pw === 'change' && (
-                  <TouchableOpacity style={styles.pwLink} onPress={() => { setPwError(''); setPw('forgot-send'); }}>
-                    <Text style={styles.pwLinkText}>Forgot password?</Text>
-                  </TouchableOpacity>
-                )}
-                {pw === 'forgot-verify' && (
-                  <TouchableOpacity style={styles.pwLink} onPress={() => { setPwOtp(''); setPwError(''); setPw('forgot-send'); }}>
-                    <Text style={styles.pwLinkText}>Resend OTP</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </KeyboardAvoidingView>
-          </TouchableWithoutFeedback>
+        {/* Organiser password pop-up (Create / Change / Forgot) — the shared one (2026-12-10). */}
+        {pw && profile && (
+          <OrganiserPasswordPopup
+            start={pw}
+            mobile={profile.mobile}
+            fullName={`${saved.first} ${saved.last}`}
+            onClose={() => setPw(null)}
+            onBusyChange={setPwBusy}
+            onSaved={kind => {
+              setHasPassword(true);
+              setPw(null);
+              setPwDone(kind === 'create' ? 'Organiser password created.' : 'Organiser password updated successfully.');
+            }}
+          />
         )}
       </View>
     </Modal>

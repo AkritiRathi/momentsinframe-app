@@ -170,7 +170,6 @@ export default function DashboardScreen() {
       <TouchableOpacity style={styles.card} onPress={() => openEvent(item)} activeOpacity={0.75}>
         <View style={styles.cardHeader}>
           <Text style={styles.eventName}>{item.name}</Text>
-          {item.is_closed && <Text style={styles.closedBadge}>BY INVITE ONLY</Text>}
         </View>
         <View style={styles.metaRow}>
           <View style={styles.metaItem}>
@@ -188,42 +187,16 @@ export default function DashboardScreen() {
         </View>
         <View style={styles.cardFooter}>
           <Text style={styles.manageText}>Tap to manage →</Text>
-          <TouchableOpacity onPress={async () => {
-            let ownerPhone = organiserPhone ?? '';
-            try {
-              const fresh = await joinEvent(item.join_code, organiserPhone ?? undefined);
-              if (!fresh.error && fresh.event?.owner_phone) {
-                ownerPhone = fresh.event.owner_phone;
-                await saveJoinedEvent({
-                  slug: item.slug,
-                  name: item.name,
-                  expiresAt: item.expires_at,
-                  joinCode: item.join_code,
-                  createdAt: item.created_at,
-                  allowGuestDelete: item.allow_guest_delete ?? false,
-                  isOrganiser: true,
-                  ownerPhone,
-                });
-              }
-            } catch {}
-            router.push({
-              pathname: '/event',
-              params: {
-                slug: item.slug,
-                name: item.name,
-                expiresAt: item.expires_at,
-                createdAt: item.created_at,
-                isAdmin: 'true',
-                adminPhone: organiserPhone ?? '',
-                role: 'organiser',
-                allowGuestDelete: item.allow_guest_delete ? 'true' : 'false',
-                joinCode: item.join_code,
-                ownerPhone,
-              },
-            });
-          }}>
-            <Text style={styles.openEventText}>Open Event →</Text>
-          </TouchableOpacity>
+          {/* ⭐ 2026-12-10 (the user: "I do not want the Open event option here - instead of that I want if
+              its \"View Only\" or \"Invite Only\" event to be displayed on the bottom" → "Yes but then \"By Invite
+              only\" changes to \"Invite only\""): the event's setting marks, not "Open Event →" (the event opens
+              from Manage Event → Open Event, which now does the same preparation). [Was: "Open Event →"
+              here, and "BY INVITE ONLY" next to the name.] */}
+          <View style={styles.marks}>
+            {/* Invite only always at the far right (2026-12-10, the user: "Invite Only should always be on the right." -> "Yes"). */}
+            {item.view_only && <Text style={styles.mark}>View only</Text>}
+            {item.is_closed && <Text style={styles.mark}>Invite only</Text>}
+          </View>
         </View>
       </TouchableOpacity>
     );
@@ -329,6 +302,7 @@ headerTitle: { ...Typography.sectionHeading, color: Colors.white },
   },
   cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   eventName: { fontSize: 16, fontWeight: '800', color: Colors.white, flex: 1 },
+  // ⏸ DEAD 2026-12-10 — review after 2027-02-10; delete ONLY after the user confirms (unused since the card's marks): closedBadge, openEventText; imports joinEvent + saveJoinedEvent if nothing else uses them.
   closedBadge: { fontSize: 10, fontWeight: '800', color: '#F4B832', borderWidth: 1, borderColor: '#F4B832', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
   metaRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   metaItem: { flex: 1, backgroundColor: '#141414', borderRadius: 8, padding: 10 },
@@ -339,6 +313,9 @@ headerTitle: { ...Typography.sectionHeading, color: Colors.white },
     paddingTop: 10, borderTopWidth: 0.5, borderTopColor: '#252525',
   },
   manageText: { fontSize: 13, color: '#888', fontWeight: '700' },
+  // The setting marks at the bottom of the card (2026-12-10) — the old badge's look, normal case.
+  marks: { flexDirection: 'row', gap: 6 },
+  mark: { fontSize: 11, fontWeight: '800', color: '#F4B832', borderWidth: 1, borderColor: '#F4B832', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
   openEventText: { fontSize: 13, fontWeight: '700', color: Colors.accent },
   empty: { alignItems: 'center', paddingTop: 60 },
   emptyText: { fontSize: 14, color: Colors.textMuted, textAlign: 'center' },

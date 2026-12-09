@@ -8,6 +8,7 @@ import { useState, useEffect } from 'react';
 import { organiserExists, organiserSetup, organiserLogin, organiserResetPassword, sendOtp, verifyOtp } from '../../lib/api';
 import { saveOrganiserSession, getOrganiserPassword } from '../../lib/auth';
 import { getUserProfile } from '../../lib/storage';
+import OrganiserPasswordPopup from '../../components/OrganiserPasswordPopup';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
@@ -25,6 +26,8 @@ export default function OrganiserLoginScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  // The shared reset pop-up (2026-12-10): the mobile number it resets, or null when closed.
+  const [resetFor, setResetFor] = useState<string | null>(null);
 
   useEffect(() => {
     if (modeParam === 'forgot') {
@@ -198,6 +201,9 @@ export default function OrganiserLoginScreen() {
     : mode === 'setup' ? 'Create Account'
     : 'Continue →';
 
+  // ⏸ DEAD 2026-12-10 — review after 2027-02-10; delete ONLY after the user confirms: the full-screen
+  // reset screens below (mode 'forgot', forgotStep, handleSendOtp / handleVerifyOtp / handleReset, the
+  // ?mode=forgot param) — nothing opens them; "Forgot password?" uses the shared pop-up.
   if (mode === 'forgot') {
     const forgotTitle = forgotStep === 'send' ? 'Verify Identity'
       : forgotStep === 'verify' ? 'Enter OTP'
@@ -353,13 +359,31 @@ export default function OrganiserLoginScreen() {
             <Text style={styles.btnText}>{btnLabel}</Text>
           </TouchableOpacity>
 
-          {/* "Forgot password?" REMOVED from this page (2026-12-05, the user:
-              "No - they can always go back the home/welcome page - open Your
-              Details and reset from there - they are not stuck."). The reset
-              runs in Home → Your Details → Change password → Forgot password?.
-              The 'forgot' screens below are no longer reached (pre-launch tidy-up). */}
+          {/* ⭐ "Forgot password?" BACK on this page (2026-12-10, the user: "Should we have a
+              forget password option here - its very irritating for the user to go back to the
+              Home screen - Change passoword and then forget password" → "1. Yes"): the same
+              steps as Your Details (WhatsApp code → new password twice), then logged in.
+              Login view only — not while first setting a password. [Was: REMOVED 2026-12-05,
+              "they can always go back the home/welcome page - open Your Details and reset
+              from there".] Your Details keeps its own link.
+              2026-12-10 (the user: "they should be the same - match it to the Your Details" →
+              "Yes"): it opens the SHARED pop-up (components/OrganiserPasswordPopup.tsx), the
+              Your Details look; Cancel → back on this page; saved → My Events. */}
+          {mode === 'login' && (
+            <TouchableOpacity style={styles.forgotLink} onPress={async () => { const p = await getUserProfile(); if (p) setResetFor(p.mobile); }} disabled={loading}>
+              <Text style={styles.forgotLinkText}>Forgot password?</Text>
+            </TouchableOpacity>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
+      {resetFor && (
+        <OrganiserPasswordPopup
+          start="forgot-send"
+          mobile={resetFor}
+          onClose={() => setResetFor(null)}
+          onSaved={() => { setResetFor(null); router.replace('/(master)/dashboard'); }}
+        />
+      )}
       {alertOverlay}
     </SafeAreaView>
   );
@@ -410,6 +434,9 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   btnText: { ...Typography.buttonText, color: Colors.background },
+  // The same look as the Your Details link (components/YourDetailsPage.tsx pwLink / pwLinkText).
+  forgotLink: { alignItems: 'center', marginTop: 16 },
+  forgotLinkText: { fontSize: 13, fontWeight: '600', color: Colors.textMuted },
   forgotBtn: { alignItems: 'center', marginTop: 20 },
   forgotText: { fontSize: 14, color: Colors.textMuted, fontWeight: '600' },
 });

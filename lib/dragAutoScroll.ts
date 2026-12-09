@@ -14,57 +14,62 @@
 // calls move() from its drag handlers and stop() when the drag ends.
 
 export const EDGE_ZONE = 80;   // px from the edge where scrolling starts
-const MIN_STEP = 3;            // px per tick at the inner edge of the zone
-const MAX_STEP = 22;           // px per tick at (or past) the screen edge
-const TICK_MS = 16;            // about one screen frame
 
-export type DragAutoScrollDeps = {
-  /** The visible photo area on screen (screen coordinates), or null if unknown. */
-  getArea: () => { top: number; bottom: number } | null;
-  /** The list's current scroll position. */
-  getOffset: () => number;
-  /** The furthest the list can scroll. */
-  getMaxOffset: () => number;
-  /** Scroll the list (no animation) and keep the screen's own position in step. */
-  scrollTo: (offset: number) => void;
-  /** After a scroll step: re-check the photo under the finger (x, y on screen). */
-  onScrolled: (x: number, y: number) => void;
-};
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms.
+// Everything below is the JavaScript-thread scroller, unused since all four photo screens
+// moved to the shared UI-thread one (lib/useUiDragAutoScroll.tsx — the user: "Yes";
+// tested smooth on both phones 2026-12-09). EDGE_ZONE above stays: that scroller uses it.
+// const MIN_STEP = 3;            // px per tick at the inner edge of the zone
+// const MAX_STEP = 22;           // px per tick at (or past) the screen edge
+// const TICK_MS = 16;            // about one screen frame
 
-export type DragAutoScroll = { move: (x: number, y: number) => void; stop: () => void };
+// export type DragAutoScrollDeps = {
+//   /** The visible photo area on screen (screen coordinates), or null if unknown. */
+//   getArea: () => { top: number; bottom: number } | null;
+//   /** The list's current scroll position. */
+//   getOffset: () => number;
+//   /** The furthest the list can scroll. */
+//   getMaxOffset: () => number;
+//   /** Scroll the list (no animation) and keep the screen's own position in step. */
+//   scrollTo: (offset: number) => void;
+//   /** After a scroll step: re-check the photo under the finger (x, y on screen). */
+//   onScrolled: (x: number, y: number) => void;
+// };
 
-export function createDragAutoScroll(d: DragAutoScrollDeps): DragAutoScroll {
-  let timer: ReturnType<typeof setInterval> | null = null;
-  let fx = 0;
-  let fy = 0;
+// export type DragAutoScroll = { move: (x: number, y: number) => void; stop: () => void };
 
-  const speed = (into: number) => {
-    const r = Math.min(1, Math.max(0, into / EDGE_ZONE));
-    return Math.round(MIN_STEP + (MAX_STEP - MIN_STEP) * r);
-  };
+// export function createDragAutoScroll(d: DragAutoScrollDeps): DragAutoScroll {
+//   let timer: ReturnType<typeof setInterval> | null = null;
+//   let fx = 0;
+//   let fy = 0;
 
-  function step() {
-    const a = d.getArea();
-    if (!a) return;
-    let delta = 0;
-    if (fy > a.bottom - EDGE_ZONE) delta = speed(fy - (a.bottom - EDGE_ZONE));
-    else if (fy < a.top + EDGE_ZONE) delta = -speed(a.top + EDGE_ZONE - fy);
-    if (delta === 0) return;
-    const cur = d.getOffset();
-    const next = Math.min(Math.max(0, d.getMaxOffset()), Math.max(0, cur + delta));
-    if (next === cur) return; // at the top or bottom of the list
-    d.scrollTo(next);
-    d.onScrolled(fx, fy);
-  }
+//   const speed = (into: number) => {
+//     const r = Math.min(1, Math.max(0, into / EDGE_ZONE));
+//     return Math.round(MIN_STEP + (MAX_STEP - MIN_STEP) * r);
+//   };
 
-  return {
-    move(x: number, y: number) {
-      fx = x;
-      fy = y;
-      if (!timer) timer = setInterval(step, TICK_MS);
-    },
-    stop() {
-      if (timer) { clearInterval(timer); timer = null; }
-    },
-  };
-}
+//   function step() {
+//     const a = d.getArea();
+//     if (!a) return;
+//     let delta = 0;
+//     if (fy > a.bottom - EDGE_ZONE) delta = speed(fy - (a.bottom - EDGE_ZONE));
+//     else if (fy < a.top + EDGE_ZONE) delta = -speed(a.top + EDGE_ZONE - fy);
+//     if (delta === 0) return;
+//     const cur = d.getOffset();
+//     const next = Math.min(Math.max(0, d.getMaxOffset()), Math.max(0, cur + delta));
+//     if (next === cur) return; // at the top or bottom of the list
+//     d.scrollTo(next);
+//     d.onScrolled(fx, fy);
+//   }
+
+//   return {
+//     move(x: number, y: number) {
+//       fx = x;
+//       fy = y;
+//       if (!timer) timer = setInterval(step, TICK_MS);
+//     },
+//     stop() {
+//       if (timer) { clearInterval(timer); timer = null; }
+//     },
+//   };
+// }

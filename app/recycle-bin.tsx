@@ -8,7 +8,9 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView, Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
-import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused on this screen since the shared UI-thread scroller, lib/useUiDragAutoScroll.tsx):
+// import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
+import { useUiDragAutoScroll } from '../lib/useUiDragAutoScroll';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
 import PhotoTile from '../components/PhotoTile';
@@ -92,6 +94,10 @@ export default function RecycleBinScreen() {
   const cellRef = useRef(cell);
   cellRef.current = cell;
   const dragAnchorRef = useRef<number | null>(null);
+  // ⭐ The photo the drag last reached + where the finger is (2026-12-09, the user:
+  // "Yes"; protected item 5) — as the Event screen.
+  const lastDragIndexRef = useRef<number | null>(null);
+  const lastFingerRef = useRef<{ x: number; y: number } | null>(null);
   const dragModeRef = useRef<'select' | 'deselect'>('select');
   const committedRef = useRef<Set<string>>(new Set());
   // Review fix 1 (2026-12-08): a drag flowing straight out of the long press that
@@ -130,18 +136,25 @@ export default function RecycleBinScreen() {
     const p = photosRef.current[i];
     dragModeRef.current = pressOpenedRef.current ? 'select' : p && committedRef.current.has(p.id) ? 'deselect' : 'select';
     dragAnchorRef.current = i;
+    lastDragIndexRef.current = i;
+    lastFingerRef.current = { x: absX, y: absY };
     applyDragRange(i, i);
     autoScrollRef.current?.move(absX, absY);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const onDragUpdate = useCallback((absX: number, absY: number) => {
     if (!selectModeRef.current || dragAnchorRef.current === null) return;
+    lastFingerRef.current = { x: absX, y: absY };
     autoScrollRef.current?.move(absX, absY);
     const i = indexAtPoint(absX, absY);
     if (i === null) return;
+    if (i === lastDragIndexRef.current) return; // same photo as last time: nothing to redraw
+    lastDragIndexRef.current = i;
     applyDragRange(dragAnchorRef.current, i);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const onDragEnd = useCallback(() => {
     dragAnchorRef.current = null;
+    lastDragIndexRef.current = null;
+    lastFingerRef.current = null;
     pressOpenedRef.current = false;
     autoScrollRef.current?.stop();
   }, []);
@@ -152,22 +165,22 @@ export default function RecycleBinScreen() {
     .onUpdate((e) => { 'worklet'; runOnJS(onDragUpdate)(e.absoluteX, e.absoluteY); })
     .onFinalize(() => { 'worklet'; runOnJS(onDragEnd)(); })
   , [onDragStart, onDragUpdate, onDragEnd]);
-  const autoScrollRef = useRef<DragAutoScroll | null>(null);
-  if (!autoScrollRef.current) {
-    autoScrollRef.current = createDragAutoScroll({
-      getArea: () => {
-        const l = listLayoutRef.current;
-        return l.h ? { top: l.y, bottom: l.y + l.h } : null;
-      },
-      getOffset: () => scrollOffsetRef.current,
-      getMaxOffset: () => contentHeightRef.current - listLayoutRef.current.h,
-      scrollTo: (offset) => {
-        scrollOffsetRef.current = offset;
-        listRef.current?.scrollToOffset({ offset, animated: false });
-      },
-      onScrolled: (x, y) => onDragUpdate(x, y),
-    });
-  }
+  // ⭐ 2026-12-09 ([drag-scroll-smooth], the user: "Yes"): scroll while dragging on the
+  // phone's UI thread — the ONE shared piece, lib/useUiDragAutoScroll.tsx. [Was:
+  // createDragAutoScroll stepping from the JavaScript thread, lib/dragAutoScroll.ts.]
+  const uiAutoScroll = useUiDragAutoScroll({
+    getArea: () => {
+      const l = listLayoutRef.current;
+      return l.h ? { top: l.y, bottom: l.y + l.h } : null;
+    },
+    getMaxOffset: () => contentHeightRef.current - listLayoutRef.current.h,
+  });
+  const autoScrollRef = useRef(uiAutoScroll);
+  autoScrollRef.current = uiAutoScroll;
+  // The older list type takes a function that builds its scroll view; it attaches its
+  // own ref to it. The view itself is the shared one, made once.
+  const UiScroll = uiAutoScroll.ScrollComponent;
+  const renderBinScroll = useCallback((props: any) => <UiScroll {...props} />, [UiScroll]);
   useEffect(() => () => { autoScrollRef.current?.stop(); }, []);
   // Review fix 4 (2026-12-08): leaving select mode stops any scrolling at once,
   // even if a finger is still held at the edge.
@@ -397,7 +410,16 @@ export default function RecycleBinScreen() {
             numColumns={COLS}
             columnWrapperStyle={{ gap: GRID_GAP, marginTop: GRID_GAP }}
             contentContainerStyle={{ paddingBottom: 16 }}
-            onScroll={e => { scrollOffsetRef.current = e.nativeEvent.contentOffset.y; }}
+            renderScrollComponent={renderBinScroll} /* 2026-12-09: the shared UI-thread scroll view */
+            onScroll={e => {
+              scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+              // While the UI thread scrolls under a still finger, tick what is under it now
+              // (skipped while it is still the same photo) — as the Event screen (2026-12-09).
+              if (autoScrollRef.current.isActive()) {
+                const f = lastFingerRef.current;
+                if (f) onDragUpdate(f.x, f.y);
+              }
+            }}
             scrollEventThrottle={16}
             onContentSizeChange={(_w, h) => { contentHeightRef.current = h; }}
             renderItem={({ item, index }) => {

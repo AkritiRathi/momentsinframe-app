@@ -17,7 +17,8 @@ import * as MediaLibrary from 'expo-media-library';
 import * as SecureStore from 'expo-secure-store';
 import RNFetchBlob from 'react-native-blob-util';
 import { GestureDetector, Gesture, GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
-import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused on this screen since the UI-thread scroller trial):
+// import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, runOnJS } from 'react-native-reanimated';
@@ -68,6 +69,7 @@ import { useReportPhoto } from '../lib/useReportPhoto';
 import { REPORT_TEXT, isReportNotice } from '../lib/reports';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import ReportedMark from '../components/ReportedMark';
+import { useUiDragAutoScroll } from '../lib/useUiDragAutoScroll'; // 2026-12-09 trial
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { consumeGalleryRestored, photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
@@ -1028,6 +1030,13 @@ export default function EventScreen() {
   const contentHeightRef = useRef(0); // the list's full height (scroll while dragging)
   const flatListContainerRef = useRef<any>(null);
   const dragAnchorIndexRef = useRef<number | null>(null);
+  // ⭐ The photo the drag last reached (2026-12-09, [drag-scroll-smooth], the user: "Yes";
+  // protected item 5). While the finger — or the scrolling under it — stays on the SAME
+  // photo, the selection is not rebuilt, so the grid is not redrawn on every scroll step.
+  const lastDragIndexRef = useRef<number | null>(null);
+  // Where the finger is during a drag (2026-12-09 trial): the list scrolls under a
+  // still finger, so handleScroll re-checks the photo under it.
+  const lastFingerRef = useRef<{ x: number; y: number } | null>(null);
   const dragModeRef = useRef<'select' | 'deselect' | null>(null);
   const committedSelectionRef = useRef<Set<string>>(new Set());
   // True while the finger that opened select mode is still down, so a drag
@@ -1604,13 +1613,16 @@ export default function EventScreen() {
       ? 'select'
       : anchorId && committedSelectionRef.current.has(anchorId) ? 'deselect' : 'select';
     dragAnchorIndexRef.current = index;
+    lastDragIndexRef.current = index;
     dragModeRef.current = mode;
     applyDragRange(index, index, mode);
+    lastFingerRef.current = { x: absX, y: absY };
     autoScrollRef.current?.move(absX, absY);
   }, [selected]);
 
   const onDragUpdate = useCallback((absX: number, absY: number) => {
     if (!selectionActiveRef.current) return;
+    lastFingerRef.current = { x: absX, y: absY };
     autoScrollRef.current?.move(absX, absY);
     const currentIndex = getPhotoIndexAtPosition(absX, absY);
     if (currentIndex === null) return;
@@ -1622,11 +1634,15 @@ export default function EventScreen() {
         ? 'select'
         : committedSelectionRef.current.has(anchorId ?? '') ? 'deselect' : 'select';
     }
+    if (currentIndex === lastDragIndexRef.current) return; // same photo as last time: nothing to redraw
+    lastDragIndexRef.current = currentIndex;
     applyDragRange(dragAnchorIndexRef.current, currentIndex, dragModeRef.current!);
   }, []);
 
   const onDragEnd = useCallback(() => {
     dragAnchorIndexRef.current = null;
+    lastDragIndexRef.current = null;
+    lastFingerRef.current = null;
     dragModeRef.current = null;
     pressOpenedSelectRef.current = false;
         autoScrollRef.current?.stop();
@@ -1649,23 +1665,22 @@ export default function EventScreen() {
   // ⭐ 2026-12-08 ([event-scroll-change] point 5, the user's "Yes"): scroll
   // while dragging — the ONE shared piece, lib/dragAutoScroll.ts. Started by the
   // drag handlers above, stopped when the drag ends; no gesture setting changes.
-  const autoScrollRef = useRef<DragAutoScroll | null>(null);
-  if (!autoScrollRef.current) {
-    autoScrollRef.current = createDragAutoScroll({
-      getArea: () => {
-        const l = flatListLayoutRef.current;
-        if (!l.h) return null;
-        return { top: l.y + (selectBarStickyRef.current ? selectBarHeightRef.current : 0), bottom: l.y + l.h };
-      },
-      getOffset: () => scrollOffsetRef.current,
-      getMaxOffset: () => contentHeightRef.current - flatListLayoutRef.current.h,
-      scrollTo: (offset) => {
-        scrollOffsetRef.current = offset;
-        flatListRef.current?.scrollToOffset({ offset, animated: false });
-      },
-      onScrolled: (x, y) => onDragUpdate(x, y),
-    });
-  }
+  // ⭐ 2026-12-09 TRIAL ([drag-scroll-smooth], the user: "Yes" — Event screen only):
+  // the steps are taken on the phone's UI thread (lib/useUiDragAutoScroll.tsx), so
+  // a busy JavaScript thread no longer holds them back. The same edge zone and
+  // speeds; the photo under the finger is re-checked from handleScroll below.
+  // [Was: createDragAutoScroll (lib/dragAutoScroll.ts) stepping from the
+  // JavaScript thread. Since the same day all four photo screens use the shared UI-thread one.]
+  const uiAutoScroll = useUiDragAutoScroll({
+    getArea: () => {
+      const l = flatListLayoutRef.current;
+      if (!l.h) return null;
+      return { top: l.y + (selectBarStickyRef.current ? selectBarHeightRef.current : 0), bottom: l.y + l.h };
+    },
+    getMaxOffset: () => contentHeightRef.current - flatListLayoutRef.current.h,
+  });
+  const autoScrollRef = useRef(uiAutoScroll);
+  autoScrollRef.current = uiAutoScroll;
   useEffect(() => () => { autoScrollRef.current?.stop(); }, []);
   // Review fix 4 (2026-12-08): leaving select mode stops any scrolling at once,
   // even if a finger is still held at the edge.
@@ -1840,6 +1855,12 @@ export default function EventScreen() {
 
   const handleScroll = useCallback((e: any) => {
     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+    // 2026-12-09 trial: while the UI thread scrolls under a still finger, tick
+    // what is under it now (skipped while it is still the same photo).
+    if (autoScrollRef.current.isActive()) {
+      const f = lastFingerRef.current;
+      if (f) onDragUpdate(f.x, f.y); // as before: also when the drag started on a heading (review 2026-12-09)
+    }
     const y = e.nativeEvent.contentOffset.y;
     setShowScrollTop(y > 300);
 
@@ -3822,6 +3843,7 @@ export default function EventScreen() {
             onViewableItemsChanged={onViewableItemsChanged}
             viewabilityConfig={VIEWABILITY_CONFIG}
             onScroll={handleScroll}
+            renderScrollComponent={uiAutoScroll.ScrollComponent} /* 2026-12-09 trial: the UI-thread scroll view */
             onContentSizeChange={(_w: number, h: number) => { contentHeightRef.current = h; }}
             scrollEventThrottle={16}
             maintainVisibleContentPosition={{ minIndexForVisible: 0 }}

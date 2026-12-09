@@ -9,7 +9,8 @@ import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-rou
 // import { Image as ExpoImage } from 'expo-image';
 import LogoScreen, { useLogoCover } from '../components/LogoScreen';
 import { FlashList, FlashListRef } from '@shopify/flash-list';
-import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
+// ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused on this screen since the shared UI-thread scroller, lib/useUiDragAutoScroll.tsx):
+// import { createDragAutoScroll, type DragAutoScroll } from '../lib/dragAutoScroll';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
 import {
@@ -45,6 +46,7 @@ import { useReportMarks } from '../lib/useReportMarks';
 import { useReportPhoto } from '../lib/useReportPhoto';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import ReportedMark from '../components/ReportedMark';
+import { useUiDragAutoScroll } from '../lib/useUiDragAutoScroll';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
@@ -222,6 +224,12 @@ export default function GuestUploadsScreen() {
   // Needed to bring the grid to the photo the lightbox closed on.
   const listRef = useRef<FlashListRef<ListItem>>(null);
   const dragAnchorIndexRef = useRef<number | null>(null);
+  // ⭐ The photo the drag last reached + where the finger is (2026-12-09,
+  // [drag-scroll-smooth], the user: "Yes"; protected item 5) — as the Event screen:
+  // while the finger (or the list scrolling under it) stays on the SAME photo the
+  // selection is not rebuilt; the list's scroll reports re-check the photo under it.
+  const lastDragIndexRef = useRef<number | null>(null);
+  const lastFingerRef = useRef<{ x: number; y: number } | null>(null);
   const dragModeRef = useRef<'select' | 'deselect' | null>(null);
   const committedSelectionRef = useRef<Set<string>>(new Set());
   const longPressAnchorRef = useRef<{ anchorFlatIndex: number; anchorContentY: number } | null>(null);
@@ -707,6 +715,8 @@ export default function GuestUploadsScreen() {
       ? 'select'
       : anchorId && committedSelectionRef.current.has(anchorId) ? 'deselect' : 'select';
     dragAnchorIndexRef.current = index;
+    lastDragIndexRef.current = index;
+    lastFingerRef.current = { x: absX, y: absY };
     dragModeRef.current = dragMode;
     applyDragRange(index, index, dragMode);
     autoScrollRef.current?.move(absX, absY);
@@ -714,6 +724,7 @@ export default function GuestUploadsScreen() {
 
   const onDragUpdate = useCallback((absX: number, absY: number) => {
     if (!selectionActiveRef.current) return;
+    lastFingerRef.current = { x: absX, y: absY };
     autoScrollRef.current?.move(absX, absY);
     const currentIndex = getPhotoIndexAtPosition(absX, absY);
     if (currentIndex === null) return;
@@ -724,11 +735,15 @@ export default function GuestUploadsScreen() {
         ? 'select'
         : committedSelectionRef.current.has(anchorId ?? '') ? 'deselect' : 'select';
     }
+    if (currentIndex === lastDragIndexRef.current) return; // same photo as last time: nothing to redraw
+    lastDragIndexRef.current = currentIndex;
     applyDragRange(dragAnchorIndexRef.current, currentIndex, dragModeRef.current!);
   }, []);
 
   const onDragEnd = useCallback(() => {
     dragAnchorIndexRef.current = null;
+    lastDragIndexRef.current = null;
+    lastFingerRef.current = null;
     dragModeRef.current = null;
     pressOpenedSelectRef.current = false;
     autoScrollRef.current?.stop();
@@ -751,23 +766,20 @@ export default function GuestUploadsScreen() {
   // ⭐ 2026-12-08 ([event-scroll-change] point 5, the user's "Yes"): scroll
   // while dragging — the ONE shared piece, lib/dragAutoScroll.ts. Started by the
   // drag handlers above, stopped when the drag ends; no gesture setting changes.
-  const autoScrollRef = useRef<DragAutoScroll | null>(null);
-  if (!autoScrollRef.current) {
-    autoScrollRef.current = createDragAutoScroll({
-      getArea: () => {
-        const l = flatListLayoutRef.current;
-        if (!l.h) return null;
-        return { top: l.y, bottom: l.y + l.h };
-      },
-      getOffset: () => scrollOffsetRef.current,
-      getMaxOffset: () => contentHeightRef.current - flatListLayoutRef.current.h,
-      scrollTo: (offset) => {
-        scrollOffsetRef.current = offset;
-        listRef.current?.scrollToOffset({ offset, animated: false });
-      },
-      onScrolled: (x, y) => onDragUpdate(x, y),
-    });
-  }
+  // ⭐ 2026-12-09 ([drag-scroll-smooth], the user: "Yes"): scroll while dragging on the
+  // phone's UI thread — the ONE shared piece, lib/useUiDragAutoScroll.tsx (tested on the
+  // Event screen: smooth on both phones). [Was: createDragAutoScroll stepping from the
+  // JavaScript thread, lib/dragAutoScroll.ts.]
+  const uiAutoScroll = useUiDragAutoScroll({
+    getArea: () => {
+      const l = flatListLayoutRef.current;
+      if (!l.h) return null;
+      return { top: l.y, bottom: l.y + l.h };
+    },
+    getMaxOffset: () => contentHeightRef.current - flatListLayoutRef.current.h,
+  });
+  const autoScrollRef = useRef(uiAutoScroll);
+  autoScrollRef.current = uiAutoScroll;
   useEffect(() => () => { autoScrollRef.current?.stop(); }, []);
   // Review fix 4 (2026-12-08): leaving select mode stops any scrolling at once,
   // even if a finger is still held at the edge.
@@ -800,6 +812,12 @@ export default function GuestUploadsScreen() {
   function handleScroll(e: any) {
     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
     syncCurrentGallery();
+    // While the UI thread scrolls under a still finger, tick what is under it now
+    // (skipped while it is still the same photo) — as the Event screen (2026-12-09).
+    if (autoScrollRef.current.isActive()) {
+      const f = lastFingerRef.current;
+      if (f) onDragUpdate(f.x, f.y);
+    }
   }
 
   // ⭐ Both delete buttons on this screen use the ONE shared delete question
@@ -1332,6 +1350,7 @@ export default function GuestUploadsScreen() {
                 onViewableItemsChanged={onViewableItemsChanged}
                 viewabilityConfig={VIEWABILITY_CONFIG}
                 onScroll={handleScroll}
+                renderScrollComponent={uiAutoScroll.ScrollComponent} /* 2026-12-09: the UI-thread scroll view (made once) */
                 onContentSizeChange={(_w: number, h: number) => { contentHeightRef.current = h; }}
                 scrollEventThrottle={16}
                 contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}

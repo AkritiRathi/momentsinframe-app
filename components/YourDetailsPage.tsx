@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/colors';
 import { SettingsHeader, NavRow, SETTINGS_PAGE_MARGIN } from './SettingsRows';
 import HintTextInput from './HintTextInput';
+import { NAME_MAX, lettersOnly, titleCase, sameName } from '../lib/nameRules';
 import OrganiserPasswordPopup, { PwStart } from './OrganiserPasswordPopup';
 import { saveUserProfile, UserProfile } from '../lib/storage';
 import { saveOrganiserSession } from '../lib/auth';
@@ -49,13 +50,10 @@ const EMAIL_INVALID = 'Please enter a valid email address.';
 const tidyEmail = (v: string) => v.trim().toLowerCase();
 const emailOk = (v: string) => v.length >= 6 && v.length <= 254 && /^[^\s@<>(),;:"\[\]\\]+@[^\s@<>(),;:"\[\]\\]+\.[a-z]{2,}$/.test(v);
 
-function same(a: string, b: string): boolean {
-  const n = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
-  return n(a) === n(b);
-}
-const lettersOnly = (v: string) => v.replace(/[^a-zA-Z ]/g, '');
-// How the server will save it (capital first letters), for the pop-up.
-const shown = (v: string) => v.replace(/\s+/g, ' ').trim().toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+// Name rules: the shared lib/nameRules.ts (2026-12-10, also used by sign-in).
+// same = sameName; shown = how the server will save it (capital first letters), for the pop-up.
+const same = sameName;
+const shown = titleCase;
 
 type Leave = 'close' | 'logout' | 'delete';
 // Which pop-up is open; its steps live in components/OrganiserPasswordPopup.tsx (2026-12-10).
@@ -321,7 +319,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
             value={first}
             onChangeText={v => { setFirst(lettersOnly(v)); setNotice(''); setError(''); setMissing(m => ({ ...m, first: false })); }}
             hint="First name"
-            maxLength={15}
+            maxLength={NAME_MAX}
             autoCorrect={false}
             autoCapitalize="words"
           />
@@ -332,7 +330,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
             value={last}
             onChangeText={v => { setLast(lettersOnly(v)); setNotice(''); setError(''); setMissing(m => ({ ...m, last: false })); }}
             hint="Last name"
-            maxLength={15}
+            maxLength={NAME_MAX}
             autoCorrect={false}
             autoCapitalize="words"
           />

@@ -5,7 +5,8 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useState, useEffect, useRef } from 'react';
 import { saveUserProfile, getUserProfile, getSessionToken } from '../../lib/storage';
-import { registerUser, lookupUsers, sendOtp, verifyOtp } from '../../lib/api';
+import { registerUser, lookupUsers, sendOtp, verifyOtp, changeUserName } from '../../lib/api';
+import { NAME_MAX, lettersOnly, titleCase, sameName, splitName } from '../../lib/nameRules';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
@@ -14,10 +15,7 @@ import { PRIVACY_URL, TERMS_URL } from '../../constants/config';
 
 type Step = 'phone' | 'details';
 
-// "MARY jane" -> "Mary Jane". Applied on save only, never while typing.
-function toTitleCase(value: string): string {
-  return value.trim().toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-}
+// Name rules (letters only, 15 per box, "Mary Jane" on save): the shared lib/nameRules.ts (2026-12-10).
 
 export default function NameEntryScreen() {
   const router = useRouter();
@@ -34,6 +32,8 @@ export default function NameEntryScreen() {
   // The number whose code was already accepted: a code works only once, so a
   // second try after a failed save must not ask the server to check it again.
   const verifiedFor = useRef<string | null>(null);
+  // A returning person's name as the account holds it (2026-12-10) — '' for a new person.
+  const accountName = useRef('');
   // ⭐ CONSENT (2026-11-02, the user's yes): no login until the box under the
   // code is ticked. Starts unticked every time this screen opens.
   const [agreed, setAgreed] = useState(false);
@@ -57,7 +57,10 @@ export default function NameEntryScreen() {
   }, [renewMode]);
 
   async function handleContinue() {
-    if (!/^\d{10}$/.test(mobile.trim())) {
+    // 2026-12-10 (the user's "Yes"): an Indian mobile number starts with 6-9 - the same rule as the
+    // server (onealbum-trial src/lib/sign-in-number.ts); 0-5 used to reach the server and show
+    // "Could not send OTP", which could never work.
+    if (!/^[6-9]\d{9}$/.test(mobile.trim())) {
       showAlert('Invalid number', 'Please enter a valid 10-digit mobile number.');
       return;
     }
@@ -73,13 +76,18 @@ export default function NameEntryScreen() {
 
       const existing = lookupResult.registered.includes(phone10);
       setIsExisting(existing);
+      accountName.current = '';
 
+      // ⭐ 2026-12-10 (the user: "if user is already registered then the First and the Last name box
+      // should be filled with their name but not locked so they can change it if they want" → "1. Yes").
+      // The boxes stay editable; the name on the account is kept here to see whether it was changed.
       if (existing) {
         const userRecord = lookupResult.users.find(u => u.phone === phone10);
         if (userRecord?.name) {
-          const parts = userRecord.name.split(' ');
-          setFirstName(parts[0] ?? '');
-          setLastName(parts.slice(1).join(' ') ?? '');
+          accountName.current = userRecord.name;
+          const parts = splitName(userRecord.name);
+          setFirstName(parts.first);
+          setLastName(parts.last);
         }
       }
 
@@ -92,7 +100,8 @@ export default function NameEntryScreen() {
   }
 
   async function handleSubmit() {
-    if (!isExisting && (!firstName.trim() || !lastName.trim())) {
+    // Both boxes are needed by everyone now — a returning person can change them (2026-12-10).
+    if (!firstName.trim() || !lastName.trim()) {
       showAlert('Missing details', 'Please enter your first and last name.');
       return;
     }
@@ -124,13 +133,37 @@ export default function NameEntryScreen() {
     }
 
     try {
-      const first = toTitleCase(firstName);
-      const last = toTitleCase(lastName);
+      const first = titleCase(firstName);
+      const last = titleCase(lastName);
       const name = `${first} ${last}`;
+      const kept = accountName.current;
       // ⛔ The account first (2026-12-01): it used to go on even when it was not
       // saved, and then Home signed a new person out. Submit tries again.
-      if (!(await registerUser(mobile.trim(), name))) throw new Error('the account was not saved');
-      await saveUserProfile({ firstName: first, lastName: last, mobile: mobile.trim() });
+      // A returning person signs in with the name the account ALREADY has; a changed
+      // name then goes through the SAME change as Your Details (account + every event +
+      // every photo they uploaded — users/name), never through sign-in, which would
+      // change the account only (2026-12-10).
+      if (!(await registerUser(mobile.trim(), kept || name))) throw new Error('the account was not saved');
+      let profile = kept
+        ? { firstName: splitName(kept).first, lastName: splitName(kept).last, mobile: mobile.trim() }
+        : { firstName: first, lastName: last, mobile: mobile.trim() };
+      let nameNotSaved = false;
+      if (kept && !sameName(name, kept)) {
+        let result: { success?: boolean; firstName?: string; lastName?: string } | null = null;
+        try { result = await changeUserName(first, last); } catch { result = null; }
+        if (result?.success && result.firstName && result.lastName) {
+          profile = { firstName: result.firstName, lastName: result.lastName, mobile: mobile.trim() };
+        } else {
+          nameNotSaved = true;
+        }
+      }
+      await saveUserProfile(profile);
+      if (nameNotSaved) {
+        // The user's wording (2026-12-10: "2. Yes"). Signed in with the old name.
+        showAlert('Name not changed', "Signed in, but your new name couldn't be saved. You can change it in Your Details.",
+          [{ text: 'OK', onPress: () => router.replace('/(auth)/home') }]);
+        return;
+      }
       router.replace('/(auth)/home');
     } catch {
       showAlert('Error', 'Something went wrong. Please try again.');
@@ -168,7 +201,8 @@ export default function NameEntryScreen() {
                 : 'Tap Go to get a new code on WhatsApp. Your login will then last another 30 days.'}
             </Text>
           ) : (
-            !isExisting && <Text style={styles.warning}>Details once entered cannot be changed.</Text>
+            /* "Details once entered cannot be changed." REMOVED 2026-12-10 (the user: "1. Yes") — no longer true: the name can be changed at sign-in and in Your Details. */
+            <View style={{ height: 24 }} />
           )}
 
           <View style={styles.form}>
@@ -203,29 +237,28 @@ export default function NameEntryScreen() {
               <>
                 <Text style={styles.label}>FIRST NAME</Text>
                 <TextInput
-                  style={[styles.input, isExisting && styles.inputDisabled]}
+                  // Editable for a returning person too (2026-12-10) — filled with their name.
+                  style={styles.input}
                   placeholder="First name"
                   placeholderTextColor="#555"
                   value={firstName}
-                  onChangeText={v => setFirstName(v.replace(/[^a-zA-Z ]/g, ''))}
+                  onChangeText={v => setFirstName(lettersOnly(v))}
                   autoCorrect={false}
                   autoCapitalize="words"
-                  maxLength={15}
-                  editable={!isExisting}
+                  maxLength={NAME_MAX}
                 />
 
                 {/* Last name */}
                 <Text style={styles.label}>LAST NAME</Text>
                 <TextInput
-                  style={[styles.input, isExisting && styles.inputDisabled]}
+                  style={styles.input}
                   placeholder="Last name"
                   placeholderTextColor="#555"
                   value={lastName}
-                  onChangeText={v => setLastName(v.replace(/[^a-zA-Z ]/g, ''))}
+                  onChangeText={v => setLastName(lettersOnly(v))}
                   autoCorrect={false}
                   autoCapitalize="words"
-                  maxLength={15}
-                  editable={!isExisting}
+                  maxLength={NAME_MAX}
                 />
               </>
             )}
@@ -292,6 +325,7 @@ const styles = StyleSheet.create({
   container: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 64, paddingBottom: 40 },
   appName: { fontSize: 13, fontWeight: '700', color: Colors.accent, letterSpacing: 1.5, marginBottom: 16, textTransform: 'uppercase' },
   title: { fontSize: 30, fontWeight: '800', color: Colors.white, lineHeight: 36, marginBottom: 10 },
+  // ⏸ DEAD 2026-12-10 — review after 2027-02-10; delete ONLY after the user confirms (its line was removed).
   warning: { fontSize: 13, fontWeight: '700', color: Colors.accent, marginBottom: 24 },
   renewNote: { fontSize: 14, color: Colors.textMuted, lineHeight: 20, marginBottom: 24 },
   form: { marginTop: 8 },
@@ -306,6 +340,7 @@ const styles = StyleSheet.create({
     color: Colors.white,
     marginBottom: 20,
   },
+  // ⏸ DEAD 2026-12-10 — review after 2027-02-10; delete ONLY after the user confirms (the name boxes are no longer locked).
   inputDisabled: { opacity: 0.35 },
   disabled: { opacity: 0.35 },
   phoneRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },

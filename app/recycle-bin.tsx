@@ -13,6 +13,7 @@ import { runOnJS } from 'react-native-reanimated';
 import { useUiDragAutoScroll } from '../lib/useUiDragAutoScroll';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
+import ScrollTopButton from '../components/ScrollTopButton';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { Colors } from '../constants/colors';
@@ -64,6 +65,9 @@ export default function RecycleBinScreen() {
   // Which action is running, for the full-screen cover ('Restoring…' / 'Deleting...') — 2026-11-08.
   const [busyKind, setBusyKind] = useState<LightboxBusy>(null);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  // ⭐ The ↑ Top button (2026-12-09, [top-button-all], the user: "Yes"): shown once the list
+  // is scrolled down (over 300 points) — the shared components/ScrollTopButton.tsx.
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   // ⭐ The Event screen's tile size and 2-px gaps since 2026-12-09 ([universal-grid] decision 1,
   // lib/photoGrid.ts). [Was: cell = Math.floor(screen width / 3), each photo padded by 1 px.]
@@ -413,6 +417,7 @@ export default function RecycleBinScreen() {
             renderScrollComponent={renderBinScroll} /* 2026-12-09: the shared UI-thread scroll view */
             onScroll={e => {
               scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+              setShowScrollTop(e.nativeEvent.contentOffset.y > 300);
               // While the UI thread scrolls under a still finger, tick what is under it now
               // (skipped while it is still the same photo) — as the Event screen (2026-12-09).
               if (autoScrollRef.current.isActive()) {
@@ -480,6 +485,11 @@ export default function RecycleBinScreen() {
             }}
           />
           </GestureDetector>
+          <ScrollTopButton
+            visible={showScrollTop}
+            bottom={4}
+            onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}
+          />
           </View>
         </>
       )}

@@ -47,6 +47,8 @@ import { useReportPhoto } from '../lib/useReportPhoto';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import ReportedMark from '../components/ReportedMark';
 import { useUiDragAutoScroll } from '../lib/useUiDragAutoScroll';
+import ScrollTopButton from '../components/ScrollTopButton';
+import DateCircle from '../components/DateCircle';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
@@ -223,6 +225,9 @@ export default function GuestUploadsScreen() {
   const listDataRef = useRef<ListItem[]>([]);
   // Needed to bring the grid to the photo the lightbox closed on.
   const listRef = useRef<FlashListRef<ListItem>>(null);
+  // ⭐ The ↑ Top button (2026-12-09, [top-button-all], the user: "Yes"): shown once the list
+  // is scrolled down (over 300 points) — the shared components/ScrollTopButton.tsx.
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const dragAnchorIndexRef = useRef<number | null>(null);
   // ⭐ The photo the drag last reached + where the finger is (2026-12-09,
   // [drag-scroll-smooth], the user: "Yes"; protected item 5) — as the Event screen:
@@ -811,6 +816,7 @@ export default function GuestUploadsScreen() {
 
   function handleScroll(e: any) {
     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+    setShowScrollTop(e.nativeEvent.contentOffset.y > 300);
     syncCurrentGallery();
     // While the UI thread scrolls under a still finger, tick what is under it now
     // (skipped while it is still the same photo) — as the Event screen (2026-12-09).
@@ -1145,9 +1151,7 @@ export default function GuestUploadsScreen() {
                 });
               }}
             >
-              <View style={[styles.groupCircle, allGroupSelected && styles.groupCircleSelected]}>
-                {allGroupSelected && <Text style={styles.groupCircleTick}>✓</Text>}
-              </View>
+              <DateCircle selected={allGroupSelected} />
             </TouchableOpacity>
           )}
           <Text style={styles.dateHeader}>{item.date}</Text>
@@ -1351,11 +1355,17 @@ export default function GuestUploadsScreen() {
                 viewabilityConfig={VIEWABILITY_CONFIG}
                 onScroll={handleScroll}
                 renderScrollComponent={uiAutoScroll.ScrollComponent} /* 2026-12-09: the UI-thread scroll view (made once) */
+                getItemType={(item: ListItem) => item.type} /* 2026-12-09: each row's kind, so the list guesses unseen rows' heights per kind — the real fix for Top stopping short */
                 onContentSizeChange={(_w: number, h: number) => { contentHeightRef.current = h; }}
                 scrollEventThrottle={16}
                 contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
               />
             </GestureDetector>
+            <ScrollTopButton
+              visible={showScrollTop}
+              bottom={insets.bottom + 4}
+              onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}
+            />
           </View>
         )}
 
@@ -1436,11 +1446,17 @@ const styles = StyleSheet.create({
   galleryCount: { fontSize: 14, color: '#888' },
   gallerySub: { fontSize: 13, color: '#666' },
   dateHeaderRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6, gap: 8 },
-  dateHeader: { fontSize: 14, fontWeight: '700', color: Colors.white },
+  // ⭐ lineHeight 24 = the date circle's box, so the date row is the SAME height with or without the
+  // circle on both phones (2026-12-09, [top-after-select-samsung], the user: "Yes but this should be the same for
+  // apple also"). Was: taller in select mode; after Cancel Android stopped the ↑ Top scroll short.
+  dateHeader: { fontSize: 14, fontWeight: '700', color: Colors.white, lineHeight: 24 },
   dateHeaderCircle: { padding: 2 },
-  groupCircle: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: 'rgba(255,255,255,0.8)', backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
-  groupCircleSelected: { backgroundColor: Colors.accent, borderColor: Colors.accent },
-  groupCircleTick: { fontSize: 11, fontWeight: '800', color: '#fff' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since the shared ScrollTopButton / DateCircle):
+  // groupCircle: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: 'rgba(255,255,255,0.8)', backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since the shared ScrollTopButton / DateCircle):
+  // groupCircleSelected: { backgroundColor: Colors.accent, borderColor: Colors.accent },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since the shared ScrollTopButton / DateCircle):
+  // groupCircleTick: { fontSize: 11, fontWeight: '800', color: '#fff' },
   photoRow: { flexDirection: 'row', gap: GAP, marginTop: GAP },
   // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
   // thumb: { width: THUMB_SIZE, height: THUMB_SIZE, backgroundColor: '#1a1a1a' },

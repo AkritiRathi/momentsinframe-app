@@ -70,6 +70,8 @@ import { REPORT_TEXT, isReportNotice } from '../lib/reports';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import ReportedMark from '../components/ReportedMark';
 import { useUiDragAutoScroll } from '../lib/useUiDragAutoScroll'; // 2026-12-09 trial
+import ScrollTopButton from '../components/ScrollTopButton';
+import DateCircle from '../components/DateCircle';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { consumeGalleryRestored, photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
@@ -3433,9 +3435,7 @@ export default function EventScreen() {
           <View style={styles.dateHeaderRow}>
             {(selectMode || deleteMode) && (
               <TouchableOpacity onPress={() => selectGroup(datePhotos, !allDateSelected)} style={styles.dateHeaderCircle}>
-                <View style={[styles.dateCircleInner, allDateSelected && styles.dateCircleSelected]}>
-                  {allDateSelected && <Text style={styles.dateCircleCheck}>✓</Text>}
-                </View>
+                <DateCircle selected={allDateSelected} />
               </TouchableOpacity>
             )}
             <Text style={styles.dateHeaderText}>{item.date}</Text>
@@ -3844,6 +3844,7 @@ export default function EventScreen() {
             viewabilityConfig={VIEWABILITY_CONFIG}
             onScroll={handleScroll}
             renderScrollComponent={uiAutoScroll.ScrollComponent} /* 2026-12-09 trial: the UI-thread scroll view */
+            getItemType={(item: ListItem) => item.type} /* 2026-12-09: each row's kind, so the list guesses unseen rows' heights per kind — the real fix for Top stopping short */
             onContentSizeChange={(_w: number, h: number) => { contentHeightRef.current = h; }}
             scrollEventThrottle={16}
             maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
@@ -3871,14 +3872,11 @@ export default function EventScreen() {
             {selectMode || deleteMode ? renderSelectBar() : renderActionRow({ backgroundColor: Colors.background })}
           </View>
         )}
-        {showScrollTop && (
-          <TouchableOpacity
-            style={[styles.scrollTopBtn, { bottom: insets.bottom + 4 }]}
-            onPress={() => flatListRef.current?.scrollToOffset({ offset: 0, animated: true })}
-          >
-            <Text style={styles.scrollTopBtnText}>↑ Top</Text>
-          </TouchableOpacity>
-        )}
+        <ScrollTopButton
+          visible={showScrollTop}
+          bottom={insets.bottom + 4}
+          onPress={() => flatListRef.current?.scrollToOffset({ offset: 0, animated: true })}
+        />
         {stickySection && (
           <View style={[styles.stickySectionHeader, {
             top: selectBarSticky ? selectBarHeight : 0,
@@ -4461,8 +4459,10 @@ const styles = StyleSheet.create({
 
   stickySelectBar: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20 },
   stickySectionHeader: { position: 'absolute', left: 0, right: 0, zIndex: 10 },
-  scrollTopBtn: { position: 'absolute', alignSelf: 'center', zIndex: 15, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 20, paddingVertical: 8, paddingHorizontal: 16, alignItems: 'center' },
-  scrollTopBtnText: { color: '#fff', fontSize: 13, fontWeight: '600' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since the shared ScrollTopButton / DateCircle):
+  // scrollTopBtn: { position: 'absolute', alignSelf: 'center', zIndex: 15, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 20, paddingVertical: 8, paddingHorizontal: 16, alignItems: 'center' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since the shared ScrollTopButton / DateCircle):
+  // scrollTopBtnText: { color: '#fff', fontSize: 13, fontWeight: '600' },
 
   // Section header
   sectionBlock: { backgroundColor: Colors.background },
@@ -4486,11 +4486,18 @@ const styles = StyleSheet.create({
   mySettingsScreen: { flex: 1, backgroundColor: Colors.background, paddingHorizontal: SETTINGS_PAGE_MARGIN },
 
   dateHeaderRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingTop: 18, paddingBottom: 8, backgroundColor: Colors.background, gap: 10 },
-  dateHeaderText: { fontSize: 15, fontWeight: '700', color: Colors.white },
+  // ⭐ lineHeight 24 = the date circle's box (20 + 2 padding each side), so the date row is the SAME
+  // height with or without the circle (2026-12-09, [top-after-select-samsung], the user: "Yes but this should be
+  // the same for apple also" — it is: one style for both phones). Was: the row grew ~4 points in select mode; after
+  // Cancel the rows re-measured smaller while scrolling and Android stopped the ↑ Top scroll short.
+  dateHeaderText: { fontSize: 15, fontWeight: '700', color: Colors.white, lineHeight: 24 },
   dateHeaderCircle: { padding: 2 },
-  dateCircleInner: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: '#aaa', alignItems: 'center', justifyContent: 'center' },
-  dateCircleSelected: { backgroundColor: Colors.accent, borderColor: Colors.accent },
-  dateCircleCheck: { fontSize: 11, color: '#fff', fontWeight: '700' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since the shared ScrollTopButton / DateCircle):
+  // dateCircleInner: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: '#aaa', alignItems: 'center', justifyContent: 'center' },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since the shared ScrollTopButton / DateCircle):
+  // dateCircleSelected: { backgroundColor: Colors.accent, borderColor: Colors.accent },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since the shared ScrollTopButton / DateCircle):
+  // dateCircleCheck: { fontSize: 11, color: '#fff', fontWeight: '700' },
 
   sortPanelOption: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   sortPanelOptionText: { fontSize: 15, color: Colors.white },

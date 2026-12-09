@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile): also imported here until then — memo, forwardRef
 import {
   View, Text, TouchableOpacity, Pressable, Modal, ActivityIndicator,
-  Image, Dimensions, Platform, StyleSheet,
+  Image, Dimensions, Platform, StyleSheet, BackHandler,
 } from 'react-native';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
@@ -49,6 +49,8 @@ import { useReportPhoto } from '../lib/useReportPhoto';
 import { useUiDragAutoScroll } from '../lib/useUiDragAutoScroll';
 import ScrollTopButton from '../components/ScrollTopButton';
 import DateCircle from '../components/DateCircle';
+import SelectBar from '../components/SelectBar';
+import GalleryCountLine from '../components/GalleryCountLine';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
@@ -225,6 +227,20 @@ export default function GuestUploadsScreen() {
   const listDataRef = useRef<ListItem[]>([]);
   // Needed to bring the grid to the photo the lightbox closed on.
   const listRef = useRef<FlashListRef<ListItem>>(null);
+  // ⭐ EACH LIST HEARS ONLY ITS OWN SCROLLING (2026-12-09, the user: "Yes"). The list is
+  // drawn fresh when delete mode switches (its key); a scroll report from the list it replaced
+  // can still arrive a moment later (e.g. still coasting) and once set the screen's
+  // position back to "far down" — pinned row + heading and ↑ Top over a list at the
+  // top (the user's iPhone screenshot). A report from a replaced list is ignored.
+  const listKey = mode === 'delete' ? 'gu-list-delete' : 'gu-list-all';
+  const listKeyRef = useRef(listKey);
+  listKeyRef.current = listKey;
+  const handleScrollNowRef = useRef<(e: any) => void>(() => {});
+  const scrollHandlersRef = useRef<Record<string, (e: any) => void>>({});
+  if (!scrollHandlersRef.current[listKey]) {
+    const k = listKey;
+    scrollHandlersRef.current[k] = (e: any) => { if (listKeyRef.current === k) handleScrollNowRef.current(e); };
+  }
   // ⭐ The ↑ Top button (2026-12-09, [top-button-all], the user: "Yes"): shown once the list
   // is scrolled down (over 300 points) — the shared components/ScrollTopButton.tsx.
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -295,6 +311,20 @@ export default function GuestUploadsScreen() {
     setPhotos(prev => prev.filter(p => !gone.has(p.id)));
     setSelected(prev => new Set([...prev].filter(id => !gone.has(id))));
   }, [eventSlug]));
+  // Android back button while selecting: cancels select mode first, with the same
+  // check as Cancel; pressed again it leaves (2026-12-09, the user: "Yes for all 5").
+  const backTopNowRef = useRef(backTop);
+  backTopNowRef.current = backTop;
+  useFocusEffect(useCallback(() => {
+    if (mode === 'normal') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (backTopNowRef.current()) return true; // a pop-up on top closes first (as event.tsx)
+      if (isAlertVisible) return true;
+      void cancelWithCheck();
+      return true;
+    });
+    return () => sub.remove();
+  }, [mode, isAlertVisible])); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Delete mode leaves out the photos this person may not delete because of a
   // report. ⛔ `photos` itself is never split or filtered: the full-screen
@@ -618,8 +648,36 @@ export default function GuestUploadsScreen() {
   // The full-screen photo, live (a refresh never runs under it).
   const lightboxOpenRef = useRef(false);
   lightboxOpenRef.current = lightboxVisible;
+  // The photos shown NOW — Cancel's check also runs after a download (2026-12-09),
+  // from a ZIP's finish step set up before the download started.
+  const photosNowRef = useRef(photos);
+  photosNowRef.current = photos;
+  const modeNowRef = useRef(mode);
+  modeNowRef.current = mode;
+  // ⭐ DELETE MODE STARTS AND ENDS AT THE TOP (2026-12-09, [mode-switch-blank], the user:
+  // "Yes for both"). Delete mode shows a different, shorter list; changing the list
+  // while scrolled far down left the iPhone blank (no finger scroll, only ↑ Top) and
+  // froze the Samsung. So the list is drawn FRESH at the top in the same step as the
+  // mode change (freshListAtTop + the list's key) — no in-between screen. [The first
+  // fix (top, then the mode 0.1 s later) left a gap the user could press into.]
+  // Download mode keeps its place.
+  // One step: the list is drawn fresh at the top (its key below) [replaced the
+  // two-step "top, then delete mode 0.1 s later"].
+  function freshListAtTop() {
+    // Stop listening to the OLD list at once (measured 2026-12-09: its last scroll report
+    // arrives at 0 ms, before the redraw, and put the far-down place back) — the
+    // fresh list's key is set at the redraw.
+    listKeyRef.current = '';
+    scrollOffsetRef.current = 0;
+    setShowScrollTop(false);
+  }
+  function startDeleteMode() {
+    freshListAtTop();
+    setMode('delete');
+  }
   async function cancelWithCheck() {
-    const shown = new Set(photos.map(p => p.id));
+    const shown = new Set(photosNowRef.current.map(p => p.id));
+    if (modeNowRef.current === 'delete') freshListAtTop(); // leaving delete mode: a fresh list at the top
     cancelMode();
     try {
       const data = await getEventPhotos(eventSlug, adminPhone);
@@ -814,6 +872,7 @@ export default function GuestUploadsScreen() {
     }
   }, [mode]);
 
+  handleScrollNowRef.current = handleScroll;
   function handleScroll(e: any) {
     scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
     setShowScrollTop(e.nativeEvent.contentOffset.y > 300);
@@ -939,7 +998,7 @@ export default function GuestUploadsScreen() {
           text: 'Save as ZIP',
           // Always asked, also for one ZIP (2026-11-12, the user's "Yes"); the
           // ZIP choice (2026-12-06) is lib/zipChoice.ts, shared by the three screens.
-          onPress: () => { chooseZip({ ids, slug: eventSlug, showAlert, saveOnPhone: doDownloadZip, rows: listDataRef.current, onEmailed: cancelMode }); },
+          onPress: () => { chooseZip({ ids, slug: eventSlug, showAlert, saveOnPhone: doDownloadZip, rows: listDataRef.current, onEmailed: () => { void cancelWithCheck(); } }); },
         },
         { text: 'Cancel', style: 'cancel' },
       ]
@@ -963,7 +1022,7 @@ export default function GuestUploadsScreen() {
       onStart: () => setDownloadKind('zip'),
       setBusy: setDownloadingBulk, setProgress: setDownloadProgress, setBytes: setZipBytes,
       showAlert,
-      onFinished: () => { setMode('normal'); setSelected(new Set()); },
+      onFinished: () => { void cancelWithCheck(); }, // [was: setMode('normal'); setSelected(new Set())]
       onView: (retryable) => { requestUrls(retryable); setSkippedIds(retryable); setSkippedViewerVisible(true); },
       retry: (retryable) => { doDownloadZip(retryable); },
     }, ids);
@@ -1012,8 +1071,7 @@ export default function GuestUploadsScreen() {
         setDownloadProgress({ current: done, total: ids.length });
       }
 
-      setMode('normal');
-      setSelected(new Set());
+      void cancelWithCheck(); // after a download: stay + refresh only if changed (2026-12-09) [was: setMode('normal'); setSelected(new Set())]
       // ⛔ A CANCELLED run must not be reported as "Download complete".
       // The JPG loop does not throw on cancel — it breaks and falls through
       // to here — so the check belongs at the message, not in the catch.
@@ -1070,42 +1128,27 @@ export default function GuestUploadsScreen() {
       // 2026-11-10) — the same as the Event screen and Find My Photos.
       return (
         <PhotoActionRow
-          left={showDeleteBtn ? { label: 'Delete Photos', disabled: adminDeleteClosed, onPress: () => setMode('delete') } : undefined}
+          left={showDeleteBtn ? { label: 'Delete Photos', disabled: adminDeleteClosed, onPress: startDeleteMode } : undefined}
           right={{ label: 'Download Photos', onPress: () => setMode('download') }}
         />
       );
     }
 
     const isDelete = mode === 'delete';
+    // ⭐ The ONE select bar (components/SelectBar.tsx, 2026-12-09 stage 2), fixed above
+    // the list as before. No spinner on its button (the 2026-10-17 note: a second,
+    // contradictory indicator behind the progress dialog). Download first shows the
+    // photo-permission explanation, like the Event screen (2026-12-09).
     return (
-      <View style={styles.selectBar}>
-        <Text style={styles.selectCount}>{selected.size}</Text>
-        <View style={styles.selectBarBtns}>
-          <Pressable style={styles.selBtn} onPress={selectAll}>
-            <Text style={styles.selBtnText}>Select all</Text>
-          </Pressable>
-          <Pressable style={styles.selBtn} onPress={() => { void cancelWithCheck(); }}>
-            <Text style={styles.selBtnText}>Cancel</Text>
-          </Pressable>
-          {/* ⛔ NO INLINE SPINNER HERE. Downloads used to swap this button for a
-              small spinner, which then showed THROUGH the progress dialog as a
-              second, contradictory indicator — visible in the user's
-              screenshot, 2026-10-17. Deletes already use the full-screen
-              overlay; downloads now have one too, so neither needs this.
-              my-photos.tsx carries the same note for the same reason. */}
-          {(
-            <Pressable
-              style={[styles.selBtn, { borderColor: isDelete ? Colors.danger : Colors.accent }, selected.size === 0 && { opacity: 0.4 }]}
-              onPress={isDelete ? handleDelete : handleDownload}
-              disabled={selected.size === 0}
-            >
-              <Text style={[styles.selBtnText, { color: isDelete ? Colors.danger : Colors.accent }]}>
-                {isDelete ? 'Delete' : 'Download'}
-              </Text>
-            </Pressable>
-          )}
-        </View>
-      </View>
+      <SelectBar
+        count={selected.size}
+        allSelected={shownPhotos.length > 0 && selected.size === shownPhotos.length}
+        onSelectAll={selectAll}
+        onCancel={() => { void cancelWithCheck(); }}
+        actions={[isDelete
+          ? { label: 'Delete', tone: 'danger', disabled: selected.size === 0, onPress: handleDelete }
+          : { label: 'Download', tone: 'accent', disabled: selected.size === 0, onPress: () => requestAppPermission('gallery', handleDownload, adminPhone || null) }]}
+      />
     );
   }
 
@@ -1298,17 +1341,8 @@ export default function GuestUploadsScreen() {
               {/* ⭐ 2026-12-08 ([event-scroll-change] point 4): shown for ONE gallery
                   too (the user: "same for if in 1 or both gallery"); the gallery
                   being scrolled through is gold. [Was: only when both had photos.] */}
-              {photos.length > 0 && (
-                <Text style={styles.guestMetaSub}>
-                  {mainCount > 0 && (
-                    <Text style={currentGallery === 'main' && styles.galleryLineLit}>{mainCount} in Photo Gallery</Text>
-                  )}
-                  {mainCount > 0 && otherCount > 0 && ' · '}
-                  {otherCount > 0 && (
-                    <Text style={currentGallery === 'other' && styles.galleryLineLit}>{otherCount} in Other Photos Gallery</Text>
-                  )}
-                </Text>
-              )}
+              {/* The ONE gallery line (components/GalleryCountLine.tsx, 2026-12-09), shared with Find My Photos. */}
+              <GalleryCountLine mainCount={mainCount} otherCount={otherCount} current={currentGallery} />
             </View>
           </View>
         </View>
@@ -1345,6 +1379,7 @@ export default function GuestUploadsScreen() {
           >
             <GestureDetector gesture={dragGesture}>
               <FlashList
+                key={listKey} /* drawn fresh at the top when delete mode switches (2026-12-09) */
                 ref={listRef}
                 data={listItems}
                 keyExtractor={item => item.key}
@@ -1353,7 +1388,7 @@ export default function GuestUploadsScreen() {
                 estimatedItemSize={THUMB_SIZE + GAP}
                 onViewableItemsChanged={onViewableItemsChanged}
                 viewabilityConfig={VIEWABILITY_CONFIG}
-                onScroll={handleScroll}
+                onScroll={scrollHandlersRef.current[listKey]} /* only THIS list's reports (2026-12-09) */
                 renderScrollComponent={uiAutoScroll.ScrollComponent} /* 2026-12-09: the UI-thread scroll view (made once) */
                 getItemType={(item: ListItem) => item.type} /* 2026-12-09: each row's kind, so the list guesses unseen rows' heights per kind — the real fix for Top stopping short */
                 onContentSizeChange={(_w: number, h: number) => { contentHeightRef.current = h; }}
@@ -1379,6 +1414,8 @@ export default function GuestUploadsScreen() {
           onClose={() => setSkippedViewerVisible(false)}
         />
         {alertOverlay}
+        {/* The photo-access step's pop-ups on the normal screen too (2026-12-10, the user: "Yes"): the select bar's Download asks for photo access since stage 2; drawn only inside the full-screen photo they never showed ("nothing happens"). As event.tsx. */}
+        {!lightboxVisible && primingOverlay}
         {logoCover && <LogoScreen />}
       </GestureHandlerRootView>
 
@@ -1424,12 +1461,14 @@ const styles = StyleSheet.create({
   guestName: { fontSize: 18, fontWeight: '600', color: Colors.white, textAlign: 'center' },
   guestContactLine: { fontSize: 14, color: '#888', textAlign: 'center', marginTop: 2 },
   guestMetaLine: { fontSize: 12, color: '#888', textAlign: 'center', marginTop: 2 },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 2, the shared components/GalleryCountLine.tsx): guestMetaSub, galleryLineLit
   guestMetaSub: { fontSize: 12, color: '#666', textAlign: 'center', marginTop: 2 },
   galleryLineLit: { color: Colors.accent, fontWeight: '600' },
 
   // Normal mode buttons → shared components/PhotoActionRow.tsx (2026-11-10).
 
   // Select bar
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 2, the shared components/SelectBar.tsx): selectBar, selectCount, selectBarBtns, selBtn, selBtnText
   selectBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, backgroundColor: Colors.background, gap: 8 },
   selectCount: { fontSize: 22, fontWeight: '500', color: Colors.white, lineHeight: 24 },
   selectBarBtns: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' },

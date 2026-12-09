@@ -1,10 +1,10 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   View, Text, TouchableOpacity, Pressable, StyleSheet, FlatList, Modal,
-  ActivityIndicator,
+  ActivityIndicator, BackHandler,
 } from 'react-native';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile): also imported here until then — Image, Dimensions
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureHandlerRootView, Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
@@ -14,6 +14,7 @@ import { useUiDragAutoScroll } from '../lib/useUiDragAutoScroll';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import { LongPressPulse, type PulseHandle } from '../components/LongPressPulse';
 import ScrollTopButton from '../components/ScrollTopButton';
+import SelectBar from '../components/SelectBar';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { Colors } from '../constants/colors';
@@ -213,6 +214,44 @@ export default function RecycleBinScreen() {
 
   useEffect(() => { load(); }, [load]);
 
+  // ⭐ CANCEL: REFRESH ONLY IF PHOTOS CHANGED (2026-12-09, stage 2 — the user: "Yes" to
+  // point 4, as the other photo screens since 2026-12-08). Cancel (also the phone's
+  // back button and × while selecting) leaves select mode and stays in place, then
+  // quietly reads the bin: a photo added or removed meanwhile (e.g. the Organiser
+  // deleted another of your uploads) → the new list, from the top; nothing changed →
+  // nothing moves. Never while selecting again / a photo is open full screen.
+  const photosNowRef = useRef<RecycleBinPhoto[]>([]);
+  photosNowRef.current = photos;
+  const selectModeNowRef = useRef(false);
+  selectModeNowRef.current = selectMode;
+  const viewerOpenRef = useRef(false);
+  viewerOpenRef.current = viewerIndex !== null;
+  async function cancelWithCheck() {
+    const shown = new Set(photosNowRef.current.map(p => p.id));
+    setSelectMode(false);
+    setSelected(new Set());
+    try {
+      const data = await getRecycleBin(slug);
+      if (!data || data.error) return;
+      const list: RecycleBinPhoto[] = data.photos ?? [];
+      const changed = list.length !== shown.size || list.some(p => !shown.has(p.id));
+      if (!changed || selectModeNowRef.current || viewerOpenRef.current) return;
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      setPhotos(list);
+      setCanRestore(data.canRestore !== false);
+    } catch { /* no connection: stay as it is */ }
+  }
+  // Android back button while selecting: cancels select mode first; pressed again it
+  // leaves (2026-12-09, the user: "Yes for all 5").
+  useFocusEffect(useCallback(() => {
+    if (!selectMode) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      void cancelWithCheck();
+      return true;
+    });
+    return () => sub.remove();
+  }, [selectMode])); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ⛔ After a photo leaves the full-screen view (Delete permanently or
   // Restore) the view shows the photo now at the same position — the next one
   // — or the previous one when the last was removed (the user, 2026-11-01: it
@@ -332,7 +371,7 @@ export default function RecycleBinScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <View style={styles.header}>
         <Text style={styles.title}>Recycle bin</Text>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity onPress={() => { if (selectMode) { void cancelWithCheck(); return; } router.back(); }}>
           <Text style={styles.close}>×</Text>
         </TouchableOpacity>
       </View>
@@ -341,6 +380,12 @@ export default function RecycleBinScreen() {
       <Text style={styles.desc}>
         Deleted permanently after 30 days, or at once if the Organiser deletes the event.
       </Text>
+      {/* ⭐ HOW MANY + WHO DELETED THEM (2026-12-09, the user: "it should also say how many
+          photos are there in the bin and if deleted by Organiser/Admin/User" → "Yes for
+          all 3"): e.g. "12 photos · 8 deleted by you · 3 by Organiser · 1 by an Admin";
+          only the parts that are not 0, just "12 photos" when all are yours; none when
+          the bin is empty. Counted from the list, so it follows Restore / Delete at once. */}
+      {!loading && photos.length > 0 && <Text style={styles.countLine}>{binCountLine(photos)}</Text>}
       {!canRestore && (
         <Text style={styles.note}>This event has expired. Only the Organiser can restore photos.</Text>
       )}
@@ -366,36 +411,20 @@ export default function RecycleBinScreen() {
               </Pressable>
             </View>
           ) : (
-            <View style={styles.selectBar}>
-              <Text style={styles.selectCount}>{selected.size}</Text>
-              <View style={styles.selectBarBtns}>
-                <Pressable style={styles.selBtn} onPress={() => setSelected(allSelected ? new Set() : new Set(mineIds))}>
-                  <Text style={styles.selBtnText}>{allSelected ? 'Clear' : 'Select all'}</Text>
-                </Pressable>
-                <Pressable style={styles.selBtn} onPress={() => { setSelectMode(false); setSelected(new Set()); }}>
-                  <Text style={styles.selBtnText}>Cancel</Text>
-                </Pressable>
-                {/* Delete before Restore (2026-11-10, the user); the chips stay outlined. */}
-                <Pressable
-                  style={[styles.selBtn, { borderColor: Colors.danger }, (selected.size === 0 || busy) && { opacity: 0.4 }]}
-                  disabled={selected.size === 0 || busy}
-                  onPress={() => deletePermanently(selectedIds)}
-                >
-                  {/* "Delete", not "Delete permanently" (the user, 2026-10-30):
-                      the long label made the bar wrap to 2 lines. The question
-                      that follows and the full-screen view still say
-                      "Delete permanently". */}
-                  <Text style={[styles.selBtnText, { color: Colors.danger }]}>Delete</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.selBtn, { borderColor: Colors.accent }, (selected.size === 0 || busy || !canRestore) && { opacity: 0.4 }]}
-                  disabled={selected.size === 0 || busy}
-                  onPress={() => restore(selectedIds)}
-                >
-                  <Text style={[styles.selBtnText, { color: Colors.accent }]}>Restore</Text>
-                </Pressable>
-              </View>
-            </View>
+            // ⭐ The ONE select bar (components/SelectBar.tsx, 2026-12-09 stage 2), fixed at the
+            // top as before. Delete before Restore (2026-11-10, the user); "Delete", not
+            // "Delete permanently" (2026-10-30 — the long label wrapped the bar). Restore
+            // after the event expired: dimmed but tappable, so its tap can say why.
+            <SelectBar
+              count={selected.size}
+              allSelected={allSelected}
+              onSelectAll={() => setSelected(allSelected ? new Set() : new Set(mineIds))}
+              onCancel={() => { void cancelWithCheck(); }}
+              actions={[
+                { label: 'Delete', tone: 'danger', disabled: selected.size === 0 || busy, onPress: () => deletePermanently(selectedIds) },
+                { label: 'Restore', tone: 'accent', disabled: selected.size === 0 || busy, dimmed: !canRestore, onPress: () => restore(selectedIds) },
+              ]}
+            />
           )}
           <View
             style={{ flex: 1 }}
@@ -556,7 +585,22 @@ export default function RecycleBinScreen() {
   );
 }
 
+// "12 photos · 8 deleted by you · 3 by Organiser · 1 by an Admin" (2026-12-09).
+function binCountLine(list: RecycleBinPhoto[]): string {
+  const org = list.filter(p => p.deletedBy === 'organiser').length;
+  const adm = list.filter(p => p.deletedBy === 'admin').length;
+  const mine = list.length - org - adm;
+  const parts = [`${list.length} photo${list.length === 1 ? '' : 's'}`];
+  if (org === 0 && adm === 0) return parts[0];
+  const by: string[] = [];
+  if (mine > 0) by.push(`${mine} deleted by you`);
+  if (org > 0) by.push(`${org} ${by.length ? 'by' : 'deleted by'} Organiser`);
+  if (adm > 0) by.push(`${adm} ${by.length ? 'by' : 'deleted by'} an Admin`);
+  return [...parts, ...by].join(' · ');
+}
+
 const styles = StyleSheet.create({
+  countLine: { fontSize: 12, color: '#666', paddingHorizontal: 16, paddingBottom: 8 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 0.5, borderBottomColor: '#222' },
   title: { fontSize: 18, fontWeight: '700', color: Colors.white },
   close: { fontSize: 28, color: Colors.textMuted, paddingHorizontal: 4 },
@@ -584,6 +628,7 @@ const styles = StyleSheet.create({
   // checkMark: { fontSize: 13, fontWeight: '800', color: Colors.background },
   // Same sizes as Guest Uploads' select bar (app/guest-uploads.tsx styles).
   btnRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8 },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 2, the shared components/SelectBar.tsx): selectBar, selectCount, selectBarBtns. [selBtn + selBtnText stay: the "Select" button.]
   selectBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, backgroundColor: Colors.background, gap: 8 },
   selectCount: { fontSize: 22, fontWeight: '500', color: Colors.white, lineHeight: 24 },
   selectBarBtns: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' },

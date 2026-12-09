@@ -105,6 +105,11 @@ export function useUiDragAutoScroll(d: UiDragAutoScrollDeps) {
   const ScrollComponent = useMemo(() => {
     const C = forwardRef<any, any>(function UiDragScrollView(props, ref) {
       const setRef = useCallback((node: any) => {
+        // A list drawn FRESH (delete mode / My Uploads switched, or a reload) always
+        // starts at the top: say so at once — the position reader keeps the old
+        // place until the first scroll, and a drag before that would jump there
+        // (2026-12-09, [mode-switch-blank], the user: "Yes").
+        if (node) { offset.value = 0; lastSet.value = -1; }
         scrollRef(node);
         if (typeof ref === 'function') ref(node);
         else if (ref) (ref as { current: any }).current = node;

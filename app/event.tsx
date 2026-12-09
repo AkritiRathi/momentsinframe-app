@@ -72,6 +72,7 @@ import { REPORT_TEXT, isReportNotice } from '../lib/reports';
 import { useUiDragAutoScroll } from '../lib/useUiDragAutoScroll'; // 2026-12-09 trial
 import ScrollTopButton from '../components/ScrollTopButton';
 import DateCircle from '../components/DateCircle';
+import SelectBar from '../components/SelectBar';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { consumeGalleryRestored, photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
@@ -908,6 +909,14 @@ export default function EventScreen() {
 
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [otherPhotos, setOtherPhotos] = useState<Photo[]>([]);
+  // Every photo on the screen now (both galleries; My Uploads only hides others) —
+  // read by the quiet check (refreshIfChanged), also from a ZIP's finish step
+  // that was set up before the download started (2026-12-09, stage 2).
+  const photosNowRef = useRef<Photo[]>([]);
+  photosNowRef.current = photos;
+  const otherPhotosNowRef = useRef<Photo[]>([]);
+  otherPhotosNowRef.current = otherPhotos;
+  const shownIds = () => new Set([...photosNowRef.current, ...otherPhotosNowRef.current].map(p => p.id));
   // ⛔ Image addresses load AS NEEDED (2026-10-29, plan C) — see lib/usePhotoUrls.ts.
   // userMobileRef is read when a request runs, never during this render.
   const { urls: photoUrls, request: requestUrls, sync: syncUrls } =
@@ -1024,6 +1033,20 @@ export default function EventScreen() {
   const otherHeaderY = useRef<number | null>(null);
   const selectBarYRef = useRef<number | null>(null);
   const flatListRef = useRef<FlashList<ListItem>>(null);
+  // ⭐ EACH LIST HEARS ONLY ITS OWN SCROLLING (2026-12-09, the user: "Yes"). The list is
+  // drawn fresh when delete mode / My Uploads switches (its key); a scroll report from the list it replaced
+  // can still arrive a moment later (e.g. still coasting) and once set the screen's
+  // position back to "far down" — pinned row + heading and ↑ Top over a list at the
+  // top (the user's iPhone screenshot). A report from a replaced list is ignored.
+  const listKey = `ev-list-${deleteMode ? 'delete' : 'all'}-${myUploadsFilter ? 'mine' : 'all'}`;
+  const listKeyRef = useRef(listKey);
+  listKeyRef.current = listKey;
+  const handleScrollNowRef = useRef<(e: any) => void>(() => {});
+  const scrollHandlersRef = useRef<Record<string, (e: any) => void>>({});
+  if (!scrollHandlersRef.current[listKey]) {
+    const k = listKey;
+    scrollHandlersRef.current[k] = (e: any) => { if (listKeyRef.current === k) handleScrollNowRef.current(e); };
+  }
   const accumulatedHeights = useRef<Record<string, number>>({});
   const listDataRef = useRef<ListItem[]>([]);
   // Drag-to-select
@@ -1196,6 +1219,17 @@ export default function EventScreen() {
     || isAlertVisible || reportOpen || reviewOpen || menuVisible || mySettingsVisible || notificationsVisible
     || skippedViewerVisible || duplicateViewerVisible || failedViewerVisible
     || showDatePickerModal || showPhotoSelectModal;
+  // A refresh the quiet check asked for while something was in use (e.g. the
+  // "Download complete" box after a download, 2026-12-09): it runs at the first
+  // draw where nothing blocks it.
+  const pendingRefreshRef = useRef(false);
+  useEffect(() => {
+    if (!pendingRefreshRef.current || refreshBlockedRef.current || preparingUploadRef.current) return;
+    pendingRefreshRef.current = false;
+    flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    scrollOffsetRef.current = 0;
+    loadPhotos();
+  });
   // true = the reload was started.
   function refreshIfAwayLong(): boolean {
     const since = awaySinceRef.current;
@@ -1777,30 +1811,77 @@ export default function EventScreen() {
   // NORMAL refresh (back to the top — the decided design, project_event_refresh.md);
   // nothing changed → nothing moves. Never while selecting again / the full-screen
   // photo is open (the next refresh catches up). No connection → nothing happens.
+  // ⭐ 2026-12-09 (stage 2, the user: "Yes for all 5" / "Yes for all 3"): the same
+  // quiet check now also runs after a download (JPG, ZIP, emailed ZIP) and when My
+  // Uploads is turned off; Cancel, a download and the back button keep My Uploads on.
+  // ⭐ DELETE MODE STARTS AND ENDS AT THE TOP (2026-12-09, [mode-switch-blank], the user:
+  // "Yes for both"). Delete mode shows a different, shorter list; changing the list
+  // while scrolled far down left the iPhone blank (no finger scroll, only ↑ Top) and
+  // froze the Samsung. So the list is drawn FRESH at the top in the same step as the
+  // mode change (freshListAtTop + the list's key) — no in-between screen. [The first
+  // fix (top, then the mode 0.1 s later) left a gap the user could press into.]
+  // Download mode keeps its place.
+  // ⭐ ONE STEP, NO GAP (2026-12-09, [mode-switch-blank], the user: "Yes"): switching
+  // delete mode or My Uploads draws the photo list FRESH (its key below), already at
+  // the top with the new photos — no in-between screen to press, and the list
+  // library has no old place to keep (that is what left the iPhone blank and froze
+  // the Samsung). [Replaced the two-step "top, then switch 0.1 s later".]
+  // The pinned bar / heading and ↑ Top belong to the old place: reset here.
+  function freshListAtTop() {
+    // Stop listening to the OLD list at once (measured 2026-12-09: its last scroll report
+    // arrives at 0 ms, before the redraw, and put the far-down place back) — the
+    // fresh list's key is set at the redraw.
+    listKeyRef.current = '';
+    scrollOffsetRef.current = 0;
+    selectBarStickyRef.current = false;
+    setSelectBarSticky(false);
+    stickySectionRef.current = null;
+    setStickySection(null);
+    mainHeaderY.current = null;
+    otherHeaderY.current = null;
+    selectBarYRef.current = null;
+    setShowScrollTop(false);
+  }
   async function cancelSelectMode() {
-    const shown = new Set([...photos, ...otherPhotos].map(p => p.id));
-    exitSelectMode(true);
+    const shown = shownIds();
+    if (deleteMode) freshListAtTop(); // leaving delete mode: a fresh list at the top
+    exitSelectMode(true, true);
+    await refreshIfChanged(shown);
+  }
+  function leaveAfterDownload() {
+    const shown = shownIds();
+    exitSelectMode(true, true);
+    void refreshIfChanged(shown, true);
+  }
+  // waitIfBusy: after a download the result box is on screen when the answer
+  // arrives — the refresh then waits for it to close (review, 2026-12-09).
+  async function refreshIfChanged(shown: Set<string>, waitIfBusy = false) {
     try {
       const data = await getEventPhotos(slug, params.adminPhone || undefined, userMobileRef.current ?? undefined);
       if (!data || data.error) return;
       const now: string[] = [...(data.photos ?? []), ...(data.otherPhotos ?? [])].map((p: { id: string }) => p.id);
       const changed = data.event?.isBlocked === true || now.length !== shown.size || now.some(id => !shown.has(id));
       if (!changed) return;
-      if (refreshBlockedRef.current || preparingUploadRef.current) return;
+      if (refreshBlockedRef.current || preparingUploadRef.current) {
+        if (waitIfBusy) pendingRefreshRef.current = true;
+        return;
+      }
       flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
       scrollOffsetRef.current = 0;
       loadPhotos();
     } catch { /* no connection: stay as it is */ }
   }
 
-  function exitSelectMode(skipLoad = false) {
+  // keepMyUploads: Cancel, a download and the back button keep My Uploads on; pull-to-
+  // refresh and a delete still turn it off (the user, 2026-12-09: "2. No, it should turn off").
+  function exitSelectMode(skipLoad = false, keepMyUploads = false) {
     setSelectMode(false);
     setDeleteMode(false);
     setSelected(new Set());
     committedSelectionRef.current = new Set(); // fix C: no old selection carried over
     selectBarStickyRef.current = false;
     setSelectBarSticky(false);
-    setMyUploadsFilter(false);
+    if (!keepMyUploads) setMyUploadsFilter(false);
     setStickySection(null);
     stickySectionRef.current = null;
     mainHeaderY.current = null;
@@ -1869,6 +1950,7 @@ export default function EventScreen() {
     syncSelectBarSticky();
     syncStickySection();
   }, [selectMode, deleteMode]);
+  handleScrollNowRef.current = handleScroll;
 
   async function handleUpload(
     source: 'camera' | 'gallery',
@@ -2716,7 +2798,7 @@ export default function EventScreen() {
     }
 
     setDownloadingBulk(false);
-    exitSelectMode();
+    leaveAfterDownload(); // [was: exitSelectMode() — reload + jump to the top]
     // ⛔ A CANCELLED run must not be reported as "Download complete".
     // The JPG loop does not throw on cancel — it breaks and falls through to
     // here — so the check belongs at the message, not in the catch.
@@ -2771,7 +2853,7 @@ export default function EventScreen() {
       onStart: () => setDownloadMode('zip'),
       setBusy: setDownloadingBulk, setProgress: setDownloadProgress, setBytes: setZipBytes,
       showAlert,
-      onFinished: exitSelectMode,
+      onFinished: leaveAfterDownload, // [was: exitSelectMode]
       finishOnCancel: true, // as before on this screen
       onView: (retryable) => { setSkippedIds(retryable); setSkippedViewerVisible(true); },
       retry: (retryable) => { downloadAsZip(retryable); },
@@ -2817,7 +2899,7 @@ export default function EventScreen() {
         {
           text: 'Save as ZIP',
           // The ZIP choice (2026-12-06): lib/zipChoice.ts, shared by the three screens.
-          onPress: () => { chooseZip({ ids, slug, showAlert, saveOnPhone: downloadAsZip, rows: listDataRef.current, onEmailed: () => exitSelectMode() }); },
+          onPress: () => { chooseZip({ ids, slug, showAlert, saveOnPhone: downloadAsZip, rows: listDataRef.current, onEmailed: () => leaveAfterDownload() }); },
         },
         { text: 'Cancel', style: 'cancel' },
       ],
@@ -3122,7 +3204,13 @@ export default function EventScreen() {
         left={{
           label: 'Delete Photos',
           disabled: bgUploading || !canDelete || totalPhotos === 0,
-          onPress: () => { if (!bgUploading && canDelete && totalPhotos > 0) { setDeleteMode(true); setSelectMode(false); } },
+          onPress: () => {
+            if (!bgUploading && canDelete && totalPhotos > 0) {
+              freshListAtTop(); // one step: a fresh list at the top (2026-12-09)
+              setDeleteMode(true);
+              setSelectMode(false);
+            }
+          },
         }}
         right={{
           label: 'Download Photos',
@@ -3134,41 +3222,19 @@ export default function EventScreen() {
     );
   }
 
+  // ⭐ The ONE select bar (components/SelectBar.tsx, 2026-12-09 stage 2): drawn in the
+  // list and in the pinned copy; "Select all" reads "Clear" once all are ticked.
   function renderSelectBar() {
-    if (deleteMode) {
-      return (
-        <View style={styles.selectBar}>
-          <Text style={styles.selectCount}>{selected.size}</Text>
-          <View style={styles.selectBarBtns}>
-            <Pressable style={styles.selBtn} onPress={() => selectGroup(deletablePhotos, !allSelected)}>
-              <Text style={styles.selBtnText}>Select all</Text>
-            </Pressable>
-            <Pressable style={styles.selBtn} onPress={() => { void cancelSelectMode(); }}>
-              <Text style={styles.selBtnText}>Cancel</Text>
-            </Pressable>
-            <Pressable style={[styles.selBtn, { opacity: selected.size === 0 ? 0.4 : 1 }]} disabled={selected.size === 0} onPress={handleBulkDelete}>
-              <Text style={[styles.selBtnText, { color: Colors.danger }]}>Delete</Text>
-            </Pressable>
-          </View>
-        </View>
-      );
-    }
-
     return (
-      <View style={styles.selectBar}>
-        <Text style={styles.selectCount}>{selected.size}</Text>
-        <View style={styles.selectBarBtns}>
-          <Pressable style={styles.selBtn} onPress={() => selectGroup(deletablePhotos, !allSelected)}>
-            <Text style={styles.selBtnText}>Select all</Text>
-          </Pressable>
-          <Pressable style={styles.selBtn} onPress={() => { void cancelSelectMode(); }}>
-            <Text style={styles.selBtnText}>Cancel</Text>
-          </Pressable>
-          <Pressable style={[styles.selBtn, { opacity: selected.size === 0 ? 0.4 : 1 }]} disabled={selected.size === 0} onPress={() => requestAppPermission('gallery', handleBulkDownload, userMobile ?? params.adminPhone ?? null)}>
-            <Text style={[styles.selBtnText, { color: Colors.accent }]}>Download</Text>
-          </Pressable>
-        </View>
-      </View>
+      <SelectBar
+        count={selected.size}
+        allSelected={allSelected}
+        onSelectAll={() => selectGroup(deletablePhotos, !allSelected)}
+        onCancel={() => { void cancelSelectMode(); }}
+        actions={deleteMode
+          ? [{ label: 'Delete', tone: 'danger', disabled: selected.size === 0, onPress: handleBulkDelete }]
+          : [{ label: 'Download', tone: 'accent', disabled: selected.size === 0, onPress: () => requestAppPermission('gallery', handleBulkDownload, userMobile ?? params.adminPhone ?? null) }]}
+      />
     );
   }
 
@@ -3223,6 +3289,8 @@ export default function EventScreen() {
                   ]);
                   return;
                 }
+                // While selecting, ← cancels select mode first (2026-12-09, the user: "Yes for all 5").
+                if (selectMode || deleteMode) { void cancelSelectMode(); return; }
                 clearLastEvent();
                 router.canGoBack() ? router.back() : router.replace('/(auth)/home');
               }}>
@@ -3415,13 +3483,16 @@ export default function EventScreen() {
               onMyUploadsToggle={() => {
                 if (!myUploadsFilter && (selectMode || deleteMode)) exitSelectMode();
                 if (!myUploadsFilter) {
-                  flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
-                  scrollOffsetRef.current = 0;
-                  setTimeout(() => setMyUploadsFilter(true), 100);
+                  freshListAtTop(); // one step: a fresh list at the top (2026-12-09) [was: top, then the filter 0.1 s later]
+                  setMyUploadsFilter(true);
                 } else {
-                  flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
-                  scrollOffsetRef.current = 0;
-                  setTimeout(() => { setMyUploadsFilter(false); loadPhotos(); }, 100);
+                  // My Uploads OFF (2026-12-09, the user: "Yes for all 3"): every photo is
+                  // already here — show them at once, then refresh only if photos were
+                  // added or removed (keeps the New marks). [Was: always loadPhotos().]
+                  const shown = shownIds();
+                  freshListAtTop(); // one step: a fresh list at the top (2026-12-09)
+                  setMyUploadsFilter(false);
+                  void refreshIfChanged(shown);
                 }
               }}
             />
@@ -3834,6 +3905,7 @@ export default function EventScreen() {
       >
         <GestureDetector gesture={dragGesture}>
           <FlashList
+            key={listKey} /* drawn fresh at the top when delete mode / My Uploads switch (2026-12-09) */
             ref={flatListRef}
             data={listData}
             keyExtractor={item => item.key}
@@ -3842,7 +3914,7 @@ export default function EventScreen() {
             estimatedItemSize={130}
             onViewableItemsChanged={onViewableItemsChanged}
             viewabilityConfig={VIEWABILITY_CONFIG}
-            onScroll={handleScroll}
+            onScroll={scrollHandlersRef.current[listKey]} /* only THIS list's reports (2026-12-09) */
             renderScrollComponent={uiAutoScroll.ScrollComponent} /* 2026-12-09 trial: the UI-thread scroll view */
             getItemType={(item: ListItem) => item.type} /* 2026-12-09: each row's kind, so the list guesses unseen rows' heights per kind — the real fix for Top stopping short */
             onContentSizeChange={(_w: number, h: number) => { contentHeightRef.current = h; }}
@@ -3904,13 +3976,16 @@ export default function EventScreen() {
               onMyUploadsToggle={() => {
                 if (!myUploadsFilter && (selectMode || deleteMode)) exitSelectMode();
                 if (!myUploadsFilter) {
-                  flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
-                  scrollOffsetRef.current = 0;
-                  setTimeout(() => setMyUploadsFilter(true), 100);
+                  freshListAtTop(); // one step: a fresh list at the top (2026-12-09) [was: top, then the filter 0.1 s later]
+                  setMyUploadsFilter(true);
                 } else {
-                  flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
-                  scrollOffsetRef.current = 0;
-                  setTimeout(() => { setMyUploadsFilter(false); loadPhotos(); }, 100);
+                  // My Uploads OFF (2026-12-09, the user: "Yes for all 3"): every photo is
+                  // already here — show them at once, then refresh only if photos were
+                  // added or removed (keeps the New marks). [Was: always loadPhotos().]
+                  const shown = shownIds();
+                  freshListAtTop(); // one step: a fresh list at the top (2026-12-09)
+                  setMyUploadsFilter(false);
+                  void refreshIfChanged(shown);
                 }
               }}
             />
@@ -4448,6 +4523,7 @@ const styles = StyleSheet.create({
   // Delete Photos / Download Photos row → shared components/PhotoActionRow.tsx (2026-11-10).
 
   // Select mode bar (sticky)
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 2, the shared components/SelectBar.tsx): selectBar, selectCount, selectBarBtns, selBtn, selBtnText. [selectCountLabel, selBtnPrimary, selBtnPrimaryText were already unused before.]
   selectBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, backgroundColor: Colors.background, gap: 8 },
   selectCount: { fontSize: 22, fontWeight: '500', color: Colors.white, lineHeight: 24 },
   selectCountLabel: { fontSize: 11, color: '#666' },

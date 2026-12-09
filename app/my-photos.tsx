@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile): also imported here until then — memo, forwardRef
 import {
   View, Text, TouchableOpacity, Pressable, StyleSheet,
-  ActivityIndicator, Dimensions, Platform, Modal, Image,
+  ActivityIndicator, Dimensions, Platform, Modal, Image, BackHandler,
 } from 'react-native';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import { Image as ExpoImage } from 'expo-image';
@@ -47,6 +47,8 @@ import { useReportPhoto } from '../lib/useReportPhoto';
 import { useUiDragAutoScroll } from '../lib/useUiDragAutoScroll';
 import ScrollTopButton from '../components/ScrollTopButton';
 import DateCircle from '../components/DateCircle';
+import SelectBar from '../components/SelectBar';
+import GalleryCountLine from '../components/GalleryCountLine';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
@@ -268,6 +270,24 @@ export default function MyPhotosScreen() {
     setOtherPhotos(prev => prev.filter(p => !gone.has(p.id)));
     setSelected(prev => new Set([...prev].filter(id => !gone.has(id))));
   }, [slug]));
+  // Android back button while selecting: cancels select mode first, with the same
+  // check as Cancel; pressed again it leaves (2026-12-09, the user: "Yes for all 5").
+  const backTopNowRef = useRef(backTop);
+  backTopNowRef.current = backTop;
+  useFocusEffect(useCallback(() => {
+    if (!downloadMode) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (backTopNowRef.current()) return true; // a pop-up on top closes first (as event.tsx)
+      if (isAlertVisible) return true;
+      void cancelWithCheck();
+      return true;
+    });
+    return () => sub.remove();
+  }, [downloadMode, isAlertVisible])); // eslint-disable-line react-hooks/exhaustive-deps
+  // The photos shown NOW — Cancel's check also runs after a download (2026-12-09),
+  // from a ZIP's finish step set up before the download started.
+  const photosNowRef = useRef<Photo[]>([]);
+  photosNowRef.current = [...photos, ...otherPhotos];
   const listExtraData = useMemo(() => ({ photoUrls, reportMarks }), [photoUrls, reportMarks]);
 
   const allIds = useMemo(() => [
@@ -699,7 +719,7 @@ export default function MyPhotosScreen() {
   // face search runs only if new photos were scanned, and it is not counted in
   // the 20-an-hour limit — onealbum-trial find-my-photos route, `open`).
   async function cancelWithCheck() {
-    const shown = new Set([...photos, ...otherPhotos].map(p => p.id));
+    const shown = new Set(photosNowRef.current.map(p => p.id));
     exitDownloadMode();
     try {
       const res = await findMyPhotosOpen(slug);
@@ -962,7 +982,7 @@ export default function MyPhotosScreen() {
         text: 'Save as ZIP',
         // Always asked, also for one ZIP (2026-11-12, the user's "Yes"); the
         // ZIP choice (2026-12-06) is lib/zipChoice.ts, shared by the three screens.
-        onPress: () => { chooseZip({ ids, slug, showAlert, saveOnPhone: doDownloadZip, rows: listDataRef.current, onEmailed: exitDownloadMode }); },
+        onPress: () => { chooseZip({ ids, slug, showAlert, saveOnPhone: doDownloadZip, rows: listDataRef.current, onEmailed: () => { void cancelWithCheck(); } }); },
       },
       { text: 'Cancel', style: 'cancel' },
     ]);
@@ -1020,7 +1040,7 @@ export default function MyPhotosScreen() {
         setDownloadProgress({ current: done, total: ids.length });
       }
       setDownloadingBulk(false);
-      exitDownloadMode();
+      void cancelWithCheck(); // after a download: stay + refresh only if changed (2026-12-09) [was: exitDownloadMode()]
       // ⛔ A CANCELLED run must not be reported as "Download complete".
       // The JPG loop does not throw on cancel — it breaks and falls through
       // to here — so the check belongs at the message, not in the catch.
@@ -1078,7 +1098,7 @@ export default function MyPhotosScreen() {
       onStart: () => setDownloadKind('zip'),
       setBusy: setDownloadingBulk, setProgress: setDownloadProgress, setBytes: setZipBytes,
       showAlert,
-      onFinished: exitDownloadMode,
+      onFinished: () => { void cancelWithCheck(); }, // after a download: stay + refresh only if changed (2026-12-09) [was: exitDownloadMode]
       onView: (retryable) => { requestUrls(retryable); setSkippedIds(retryable); setSkippedViewerVisible(true); },
       retry: (retryable) => { doDownloadZip(retryable); },
     }, ids);
@@ -1212,6 +1232,9 @@ export default function MyPhotosScreen() {
   const lightboxImageUrl = currentLbUrls?.displayUrl ?? currentLbUrls?.url ?? null;
 
   const allSelected = selected.size === totalFound;
+  // The gallery being scrolled through (gold in the line under the title, 2026-12-09):
+  // the Other Photos heading has reached the top, or there is no Photo Gallery.
+  const currentGallery: 'main' | 'other' = pinnedHeaderKey === 'header_other' || photos.length === 0 ? 'other' : 'main';
 
   // The close button drawn ON the busy cover, so it stays tappable while the
   // cover is up. A child of the topmost view receives taps by definition —
@@ -1227,11 +1250,9 @@ export default function MyPhotosScreen() {
         <View style={{ alignItems: 'center' }}>
           <Text style={styles.headerTitle}>Find My Photos</Text>
           {totalFound > 0 && <Text style={styles.headerSub}>{totalFound} photo{totalFound !== 1 ? 's' : ''} found</Text>}
-          {photos.length > 0 && otherPhotos.length > 0 && (
-            <Text style={styles.headerSubLine}>
-              {photos.length} in Photo Gallery · {otherPhotos.length} in Other Photos Gallery
-            </Text>
-          )}
+          {/* The ONE gallery line (components/GalleryCountLine.tsx, 2026-12-09): gold for the
+              gallery on screen, shown for one gallery too (the user: "Yes" / "Yes for all 3"). */}
+          <GalleryCountLine mainCount={photos.length} otherCount={otherPhotos.length} current={currentGallery} />
         </View>
         <View style={{ width: 32 }} />
       </View>
@@ -1264,27 +1285,16 @@ export default function MyPhotosScreen() {
               right={{ label: 'Download Photos', onPress: () => setDownloadMode(true) }}
             />
           ) : (
-            <View style={styles.selectBar}>
-              <Text style={styles.selectCount}>{selected.size}</Text>
-              <View style={styles.selectBarBtns}>
-                <Pressable style={styles.selBtn} onPress={() => allSelected ? deselectAll() : selectAll()}>
-                  <Text style={styles.selBtnText}>Select all</Text>
-                </Pressable>
-                <Pressable style={styles.selBtn} onPress={() => { void cancelWithCheck(); }}>
-                  <Text style={styles.selBtnText}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.selBtn, selected.size === 0 && { opacity: 0.4 }]}
-                  disabled={selected.size === 0 || actionLoading}
-                  onPress={handleDownload}
-                >
-                  {actionLoading
-                    ? <ActivityIndicator size="small" color={Colors.accent} />
-                    : <Text style={[styles.selBtnText, { color: Colors.accent }]}>Download</Text>
-                  }
-                </Pressable>
-              </View>
-            </View>
+            // ⭐ The ONE select bar (components/SelectBar.tsx, 2026-12-09 stage 2), fixed above
+            // the list as before. No spinner on its button (it only ever showed behind the
+            // full-screen photo). Download first shows the photo-permission explanation.
+            <SelectBar
+              count={selected.size}
+              allSelected={totalFound > 0 && allSelected}
+              onSelectAll={() => allSelected ? deselectAll() : selectAll()}
+              onCancel={() => { void cancelWithCheck(); }}
+              actions={[{ label: 'Download', tone: 'accent', disabled: selected.size === 0 || actionLoading, onPress: () => requestAppPermission('gallery', handleDownload, idPhone ?? null) }]}
+            />
           )}
 
           {/* Photo grid */}
@@ -1510,6 +1520,8 @@ export default function MyPhotosScreen() {
         onClose={() => setSkippedViewerVisible(false)}
       />
       {alertOverlay}
+      {/* The photo-access step's pop-ups on the normal screen too (2026-12-10, the user: "Yes"): the select bar's Download asks for photo access since stage 2; drawn only inside the full-screen photo they never showed ("nothing happens"). As event.tsx. */}
+      {!lightboxVisible && primingOverlay}
       {logoCover && <LogoScreen />}
     </SafeAreaView>
   );
@@ -1553,12 +1565,14 @@ const styles = StyleSheet.create({
   backText: { fontSize: 24, color: Colors.textMuted },
   headerTitle: { fontSize: 18, fontWeight: '800', color: Colors.white, letterSpacing: 0.3 },
   headerSub: { fontSize: 12, color: '#888', textAlign: 'center', marginTop: 2 },
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 2, the shared components/GalleryCountLine.tsx): headerSubLine
   headerSubLine: { fontSize: 12, color: '#666', textAlign: 'center' },
 
   // Action row — matches event screen button style
   // Search again / Download Photos row → shared components/PhotoActionRow.tsx (2026-11-10).
 
   // Select bar — matches event screen
+  // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 2, the shared components/SelectBar.tsx): selectBar, selectCount, selectBarBtns, selBtn, selBtnText
   selectBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, backgroundColor: Colors.background, gap: 8 },
   selectCount: { fontSize: 22, fontWeight: '500', color: Colors.white, lineHeight: 24 },
   selectBarBtns: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' },

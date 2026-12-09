@@ -245,7 +245,7 @@ function summarizeUploadResults(results: UploadFileResult[], preSkipped: number)
   const cancelled = results.filter(r => r.status === 'cancelled').length;
   const parts: string[] = [];
   if (mainSuccess > 0) parts.push(`${mainSuccess} added to Photo Gallery`);
-  if (otherSuccess > 0) parts.push(`${otherSuccess} added to Other Photos Gallery`);
+  if (otherSuccess > 0) parts.push(`${otherSuccess} added to Other Photos`);
   if (upgraded > 0) parts.push(`${upgraded} better quality photo${upgraded > 1 ? 's' : ''} uploaded`);
   if (duplicates > 0) parts.push(`${duplicates} duplicate${duplicates > 1 ? 's' : ''} skipped`);
   if (removed > 0) parts.push(removedCountText(removed));
@@ -291,13 +291,15 @@ function SectionHeader({ section, items, selectMode, deleteMode, selected, onGro
   groupByDate?: boolean;
   myUploadsFilter?: boolean;
   onMyUploadsToggle?: () => void;
+  // ⏸ DEAD 2026-12-10 — review after 2027-02-10; delete ONLY after the user confirms (unused since My Uploads is on both headings):
   showMyUploadsOnOther?: boolean;
   hideMyUploads?: boolean;
   newCount?: number;
   uploading?: boolean;
 }) {
   const isMain = section === 'main';
-  const label = isMain ? 'Photo Gallery' : 'Other Photos Gallery';
+  // Shown name "Other Photos" since 2026-12-10 (was "Other Photos Gallery"; code keeps `other`).
+  const label = isMain ? 'Photo Gallery' : 'Other Photos';
   const allSelected = items.length > 0 && items.every(p => selected.has(p.id));
   const subText = photographerOrder
     ? '(in file-name order)'
@@ -305,7 +307,7 @@ function SectionHeader({ section, items, selectMode, deleteMode, selected, onGro
     ? groupByDate
       ? `(grouped by date · ${sortOrder === 'desc' ? 'newest first' : 'oldest first'})`
       : `(sorted by date taken · ${sortOrder === 'desc' ? 'newest first' : 'oldest first'})`
-    : '(no date info — sorted by upload time)';
+    : `(no date info — sorted by upload time · ${sortOrder === 'desc' ? 'newest first' : 'oldest first'})`;
 
   return (
     <View style={styles.sectionBlock}>
@@ -320,7 +322,9 @@ function SectionHeader({ section, items, selectMode, deleteMode, selected, onGro
               </View>
             )}
           </View>
-          {(isMain || showMyUploadsOnOther) && !hideMyUploads && (
+          {/* My Uploads on BOTH gallery headings (2026-12-10, the user: "Yes") — the same one filter.
+              [Was: (isMain || showMyUploadsOnOther) — Other Photos only when the Photo Gallery was empty.] */}
+          {!hideMyUploads && (
             <TouchableOpacity
               style={[styles.myUploadsPill, myUploadsFilter && styles.myUploadsPillActive, (selectMode || deleteMode || uploading || myUploadsDisabled) && { opacity: 0.35 }]}
               disabled={selectMode || deleteMode || uploading || myUploadsDisabled}
@@ -3340,7 +3344,7 @@ export default function EventScreen() {
               )}
               {photos.length > 0 && otherPhotos.length > 0 && (
                 <Text style={styles.eventMetaSub}>
-                  {photos.length} in Photo Gallery · {otherPhotos.length} in Other Photos Gallery
+                  {photos.length} in Photo Gallery · {otherPhotos.length} in Other Photos
                 </Text>
               )}
             </View>
@@ -3781,7 +3785,7 @@ export default function EventScreen() {
                     <View style={styles.dupBodyUpgrade}>
                       <Text style={styles.dupUpgradeLabel}>Higher quality version saved</Text>
                       <Image source={{ uri: cur.uri }} style={styles.dupUpgradePhoto} resizeMode="contain" />
-                      <Text style={styles.dupUpgradeMsg}>Replaced a lower quality WhatsApp copy already in Other Photos Gallery</Text>
+                      <Text style={styles.dupUpgradeMsg}>Replaced a lower quality WhatsApp copy already in Other Photos</Text>
                     </View>
                   ) : (
                     <View style={styles.dupBody}>

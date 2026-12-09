@@ -51,6 +51,7 @@ import SelectBar from '../components/SelectBar';
 import GalleryCountLine from '../components/GalleryCountLine';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
+import { readPhotoOrder, inPhotoOrder, orderWords, type PhotoOrder } from '../lib/photoOrder';
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -117,6 +118,8 @@ export default function MyPhotosScreen() {
   const hasResultsRef = useRef(false);
 
   const [photos, setPhotos] = useState<Photo[]>([]);
+  // The Photo order chosen on the Event screen (lib/photoOrder.ts, 2026-12-10), read at each load.
+  const [sortOrder, setSortOrder] = useState<PhotoOrder>('desc');
   const [otherPhotos, setOtherPhotos] = useState<Photo[]>([]);
   // Face search progress: the search runs in chunks; "found" drives the
   // "N found" line under "Searching…" (B4, face codes step 7).
@@ -316,7 +319,7 @@ export default function MyPhotosScreen() {
 
     if (photos.length > 0) {
       items.push({ type: 'section_header', label: 'Photo Gallery', count: photos.length,
-        sub: '(grouped by date · oldest first)', key: 'header_main' });
+        sub: `(grouped by date · ${orderWords(sortOrder)})`, key: 'header_main' });
       const groups: { date: string; ids: string[] }[] = [];
       for (const p of photos) {
         const d = formatDateLabel(p.taken_at);
@@ -344,8 +347,9 @@ export default function MyPhotosScreen() {
       // ⚠ A DIFFERENT SUBTITLE ON PURPOSE. These photos are in this section
       // precisely because their date is not trustworthy, so claiming they are
       // "grouped by date" would be untrue. Same wording the Event screen uses.
-      items.push({ type: 'section_header', label: 'Other Photos Gallery', count: otherPhotos.length,
-        sub: '(no date info — sorted by upload time)', key: 'header_other' });
+      // Shown name "Other Photos" since 2026-12-10 (was "Other Photos Gallery"; code keeps `other`).
+      items.push({ type: 'section_header', label: 'Other Photos', count: otherPhotos.length,
+        sub: `(no date info — sorted by upload time · ${orderWords(sortOrder)})`, key: 'header_other' });
       const groups: { date: string; ids: string[] }[] = [];
       const mainCount = photos.length;
       for (const p of otherPhotos) {
@@ -369,7 +373,7 @@ export default function MyPhotosScreen() {
 
     listDataRef.current = items;
     return items;
-  }, [photos, otherPhotos, photographerOrder]);
+  }, [photos, otherPhotos, photographerOrder, sortOrder]);
 
   // Which gallery heading has reached the top: the last one at or above the
   // scroll position, measured from the rows' real heights (as getPhotoIndexAtPosition).
@@ -724,14 +728,20 @@ export default function MyPhotosScreen() {
     try {
       const res = await findMyPhotosOpen(slug);
       if (!res || res.error || res.needsSelfie) return;
-      const main = (res.photos ?? []) as Photo[];
-      const other = (res.otherPhotos ?? []) as Photo[];
+      let main = (res.photos ?? []) as Photo[];
+      let other = (res.otherPhotos ?? []) as Photo[];
       const now = [...main, ...other].map(p => p.id);
       const changed = now.length !== shown.size || now.some(id => !shown.has(id));
       if (!changed || selectionActiveRef.current || lightboxVisibleRef.current) return;
       // The normal refresh: the new list, from the top.
       listRef.current?.scrollToOffset({ offset: 0, animated: false });
       scrollOffsetRef.current = 0;
+      // The order chosen on the Event screen (lib/photoOrder.ts, 2026-12-10); a Photographer's
+      // photos event keeps the server's file-name order.
+      { const order = await readPhotoOrder(); setSortOrder(order);
+        if (!photographerOrder) { main = inPhotoOrder(main, order, p => p.taken_at); other = inPhotoOrder(other, order, p => p.taken_at); } }
+      // Reading the order takes a moment: if a selection started or a photo opened meanwhile, leave the list as it is (review 2026-12-10).
+      if (selectionActiveRef.current || lightboxVisibleRef.current) return;
       setPhotos(main);
       setOtherPhotos(other);
       if (now.length > 0) requestUrls(now.slice(0, 60));
@@ -794,8 +804,12 @@ export default function MyPhotosScreen() {
         showAlert('Find My Photos', res.error, [{ text: 'OK', onPress: () => router.back() }]);
         return;
       }
-      const main = (res.photos ?? []) as Photo[];
-      const other = (res.otherPhotos ?? []) as Photo[];
+      let main = (res.photos ?? []) as Photo[];
+      let other = (res.otherPhotos ?? []) as Photo[];
+      // The order chosen on the Event screen (lib/photoOrder.ts, 2026-12-10); a Photographer's
+      // photos event keeps the server's file-name order.
+      { const order = await readPhotoOrder(); setSortOrder(order);
+        if (!photographerOrder) { main = inPhotoOrder(main, order, p => p.taken_at); other = inPhotoOrder(other, order, p => p.taken_at); } }
       setPhotos(main);
       setOtherPhotos(other);
       setPreparing(typeof res.preparing === 'number' ? res.preparing : 0);
@@ -861,8 +875,8 @@ export default function MyPhotosScreen() {
       let failedCount = 0;
       let stoppedEarly = false;
       let after: string | null = null;
-      const main: Photo[] = [];
-      const other: Photo[] = [];
+      let main: Photo[] = [];
+      let other: Photo[] = [];
       // A photo can come back in two answers (rare: upgraded while the search
       // ran) — keep each photo once.
       const seen = new Set<string>();
@@ -911,13 +925,8 @@ export default function MyPhotosScreen() {
         setSearchProgress({ checked, total, found: main.length + other.length });
         after = result.next ?? null;
       } while (after);
-      // Each chunk comes back sorted; sort the whole list oldest first.
-      const byTime = (a: Photo, b: Photo) => new Date(a.taken_at || 0).getTime() - new Date(b.taken_at || 0).getTime();
-      // A Photographer's photos event keeps the server's order (file names).
-      if (!photographerOrder) {
-        main.sort(byTime);
-        other.sort(byTime);
-      }
+      // Each chunk comes back sorted; the whole list is put in the chosen order where it
+      // is set below (inPhotoOrder). [Was: sorted oldest first here.]
       searchAbortRef.current = null;
       setSearchProgress(null);
       if (stoppedEarly) {
@@ -928,6 +937,10 @@ export default function MyPhotosScreen() {
           `${failedCount} photo${failedCount === 1 ? '' : 's'} could not be checked. Try again to search ${failedCount === 1 ? 'it' : 'them'}.`,
         );
       }
+      // The order chosen on the Event screen (lib/photoOrder.ts, 2026-12-10); a Photographer's
+      // photos event keeps the server's file-name order.
+      { const order = await readPhotoOrder(); setSortOrder(order);
+        if (!photographerOrder) { main = inPhotoOrder(main, order, p => p.taken_at); other = inPhotoOrder(other, order, p => p.taken_at); } }
       setPhotos(main);
       setOtherPhotos(other);
       hasResultsRef.current = true;

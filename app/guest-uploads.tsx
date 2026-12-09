@@ -53,6 +53,7 @@ import SelectBar from '../components/SelectBar';
 import GalleryCountLine from '../components/GalleryCountLine';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
+import { readPhotoOrder, inPhotoOrder, orderWords, type PhotoOrder } from '../lib/photoOrder';
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -142,6 +143,8 @@ export default function GuestUploadsScreen() {
   const unknownUser = params.unknownUser === '1';
 
   const [photos, setPhotos] = useState<GuestPhotoItem[]>([]);
+  // The Photo order chosen on the Event screen (lib/photoOrder.ts, 2026-12-10), read at each load.
+  const [sortOrder, setSortOrder] = useState<PhotoOrder>('desc');
   // ⛔ Image addresses load AS NEEDED (2026-10-29, plan C) — see lib/usePhotoUrls.ts.
   // This screen used to wait for EVERY address before showing anything.
   const { urls: photoUrls, request: requestUrls, sync: syncUrls } = usePhotoUrls(eventSlug, () => adminPhone);
@@ -383,13 +386,18 @@ export default function GuestUploadsScreen() {
       // showed every photo under "Photo Gallery" while the Event and My Photos
       // screens separated them. Kept apart now, main first.
       type Row = { id: string; taken_at: string; uploaded_by_mobile: string | null; thumbnail_path?: string | null; download_name?: string | null; uploaded_by_name?: string | null };
-      const byDate = (a: Row, b: Row) =>
-        new Date(a.taken_at).getTime() - new Date(b.taken_at).getTime();
+      // The order chosen on the Event screen (2026-12-10, the user: "Guest Uploads and
+      // Find My Photos should follow the sorting the user has chosen on the Event Screen").
+      // [Was: always oldest first.] ⛔ Applied HERE, where the one flat list is built
+      // (main then other, RULE D50), so the grid, the full-screen photo and drag-to-select
+      // all keep reading the same positions.
+      const order = await readPhotoOrder();
+      setSortOrder(order);
       // A Photographer's photos event keeps the server's order (the
-      // photographer's file-name order); every other event: by date, as before.
+      // photographer's file-name order); every other event: by date, in the chosen order.
       const forGuest = (rows: Row[]) => {
         const own = rows.filter(isThisGuests);
-        return pp ? own : own.sort(byDate);
+        return pp ? own : inPhotoOrder(own, order, r => r.taken_at);
       };
 
       const mainRows = forGuest((data.photos ?? []) as Row[]);
@@ -468,16 +476,17 @@ export default function GuestUploadsScreen() {
     };
 
     section(shownPhotos.filter(p => !p.isOther), 'Photo Gallery',
-      photographersPhotos ? '(in file-name order)' : '(grouped by date · oldest first)', 'main');
+      photographersPhotos ? '(in file-name order)' : `(grouped by date · ${orderWords(sortOrder)})`, 'main');
     // ⚠ A DIFFERENT SUBTITLE ON PURPOSE: these photos are here BECAUSE their
     // date cannot be trusted, so "grouped by date" would be untrue. Same
     // wording the Event screen uses.
-    section(shownPhotos.filter(p => p.isOther), 'Other Photos Gallery',
-      '(no date info — sorted by upload time)', 'other');
+    // Shown name "Other Photos" since 2026-12-10 (was "Other Photos Gallery"; code keeps `other`).
+    section(shownPhotos.filter(p => p.isOther), 'Other Photos',
+      `(no date info — sorted by upload time · ${orderWords(sortOrder)})`, 'other');
 
     listDataRef.current = items;
     return items;
-  }, [shownPhotos, photographersPhotos]);
+  }, [shownPhotos, photographersPhotos, sortOrder]);
 
   // 'other' once the Other Photos Gallery heading reaches the top (measured from
   // the rows' real heights, as the drag-select lookup does); a guest with only

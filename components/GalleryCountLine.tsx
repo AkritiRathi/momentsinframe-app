@@ -23,7 +23,7 @@ export default function GalleryCountLine({ mainCount, otherCount, current }: {
       )}
       {mainCount > 0 && otherCount > 0 && ' · '}
       {otherCount > 0 && (
-        <Text style={current === 'other' && styles.lit}>{otherCount} in Other Photos Gallery</Text>
+        <Text style={current === 'other' && styles.lit}>{otherCount} in Other Photos</Text>
       )}
     </Text>
   );

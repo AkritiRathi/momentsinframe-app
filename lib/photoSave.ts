@@ -23,7 +23,7 @@
 // the photo FAILS (never a made-up name — the user, 2026-11-08), so it is
 // counted as failed and can be retried.
 
-import { Platform, Alert } from 'react-native';
+import { Platform, Alert, AppState } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library';
 import * as SecureStore from 'expo-secure-store';
@@ -49,6 +49,29 @@ export type SavePhotoArgs = {
   /** The photo's date (ms) — Android writes it as the gallery's date taken. */
   dateTakenMs?: number;
 };
+
+// ⭐ 2026-12-09 (the user: "Yes" — point 2 of the iPhone download speed),
+// iPHONE ONLY: fetch the photo the normal (foreground) way while the app is
+// open — the default background way is low priority on iPhone even with the
+// app on screen (the same fix as the iPhone upload, app/event.tsx sendIos,
+// 2026-11-09, and the ZIP, lib/zipDownload.ts). App not open → background, as
+// before. A normal fetch that fails (e.g. the user left the app) is fetched
+// ONCE more — the normal way if the app is open again. ONLY the fetch changed:
+// everything after it (PhotoSaver with 0, the Full Access note, MediaLibrary,
+// the cache delete, 'HTTP <status>') is exactly as before. Android never calls
+// this: its save keeps its own downloadAsync line unchanged.
+async function fetchToCacheIos(url: string, cacheUri: string): Promise<FileSystem.FileSystemDownloadResult> {
+  const mode = (open: boolean) => ({
+    sessionType: open ? FileSystem.FileSystemSessionType.FOREGROUND : FileSystem.FileSystemSessionType.BACKGROUND,
+  });
+  const openAtStart = AppState.currentState === 'active';
+  try {
+    return await FileSystem.downloadAsync(url, cacheUri, mode(openAtStart));
+  } catch (e) {
+    if (!openAtStart) throw e;
+    return await FileSystem.downloadAsync(url, cacheUri, mode(AppState.currentState === 'active'));
+  }
+}
 
 function downloadUrl(photoId: string, idPhone?: string | null): string {
   const adminParam = idPhone ? `?adminPhone=${encodeURIComponent(idPhone)}` : '';
@@ -84,7 +107,7 @@ export async function savePhotoToPhone(a: SavePhotoArgs): Promise<void> {
   } else {
     // iOS: save to Photos using the resource-based API to preserve EXIF.
     const cacheUri = `${FileSystem.cacheDirectory}${filename}`;
-    const dlResult = await FileSystem.downloadAsync(url, cacheUri);
+    const dlResult = await fetchToCacheIos(url, cacheUri);
     if (dlResult.status !== 200) throw new Error(`HTTP ${dlResult.status}`);
     if (PhotoSaver) {
       // ⛔ iPhone: ALWAYS 0 (2026-10-26, the user's yes — "all screens the same").
@@ -118,7 +141,9 @@ export async function savePhotoToPhone(a: SavePhotoArgs): Promise<void> {
 export async function sharePhoto(a: { photoId: string; fileName: string | null | undefined; idPhone?: string | null; stillOpen: () => boolean }): Promise<void> {
   if (!a.fileName) throw new Error("This photo couldn't be shared. Please try again.");
   const cacheUri = `${FileSystem.cacheDirectory}${a.fileName}`;
-  const dlResult = await FileSystem.downloadAsync(downloadUrl(a.photoId, a.idPhone), cacheUri);
+  const dlResult = Platform.OS === 'ios'
+    ? await fetchToCacheIos(downloadUrl(a.photoId, a.idPhone), cacheUri)
+    : await FileSystem.downloadAsync(downloadUrl(a.photoId, a.idPhone), cacheUri);
   if (dlResult.status !== 200) throw new Error(`HTTP ${dlResult.status}`);
   if (!a.stillOpen()) {
     await FileSystem.deleteAsync(cacheUri, { idempotent: true });

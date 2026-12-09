@@ -214,22 +214,48 @@ async function saveZipToPhone(s: ZipScreen, filename: string, url: string): Prom
 // can show a real bar rather than an indeterminate spinner.
 async function downloadZipWithProgress(s: ZipScreen, url: string, cacheUri: string): Promise<void> {
   s.setBytes({ received: 0, total: 0 });
-  const task = FileSystem.createDownloadResumable(url, cacheUri, {}, (p) => {
+  const onProgress = (p: FileSystem.DownloadProgressData) => {
     s.setBytes({
       received: p.totalBytesWritten,
       // Some servers do not send a length; 0 keeps the spinner up rather
       // than drawing a bar against a denominator we do not have.
       total: p.totalBytesExpectedToWrite > 0 ? p.totalBytesExpectedToWrite : 0,
     });
-  });
+  };
+  // ⭐ 2026-12-09 (the user's "Yes for both"), iPHONE ONLY: fetch the ZIP the
+  // normal (foreground) way while the app is open — the default background way
+  // is low priority on iPhone even with the app on screen (13.5 MB: iPhone
+  // 10–23 s vs Samsung ~1.3 s, 2026-12-07); the same fix as the iPhone upload
+  // (app/event.tsx sendIos, 2026-11-09). App not open → background, as before.
+  // A normal fetch that fails (e.g. the user left the app) is fetched ONCE
+  // more — the normal way if the app is open again. Android: `{}` exactly as
+  // before (its sessions are always background and cannot be changed).
+  const makeTask = (open: boolean) => FileSystem.createDownloadResumable(
+    url, cacheUri,
+    Platform.OS === 'ios'
+      ? { sessionType: open ? FileSystem.FileSystemSessionType.FOREGROUND : FileSystem.FileSystemSessionType.BACKGROUND }
+      : {},
+    onProgress,
+  );
+  const openAtStart = AppState.currentState === 'active';
   // ⛔ Hand the task to Cancel. Without this the button could only be read
   // BETWEEN parts, so pressing it during the transfer did nothing and on
   // the LAST part did nothing at all (reported 2026-10-18). `cancelAsync`
-  // stops it mid-transfer.
+  // stops it mid-transfer. The retry's task is handed over the same way.
   const tPerfDl = Date.now(); // ⏱ PERF
+  let task = makeTask(openAtStart);
   s.taskRef.current = task;
   try {
-    const dlResult = await task.downloadAsync();
+    let dlResult: FileSystem.FileSystemDownloadResult | undefined;
+    try {
+      dlResult = await task.downloadAsync();
+    } catch (e) {
+      if (Platform.OS !== 'ios' || !openAtStart || s.cancelledRef.current) throw e;
+      s.setBytes({ received: 0, total: 0 });
+      task = makeTask(AppState.currentState === 'active');
+      s.taskRef.current = task;
+      dlResult = await task.downloadAsync();
+    }
     // A cancelled task resolves undefined rather than throwing, so check
     // the flag before treating that as a failure.
     if (s.cancelledRef.current) throw new DownloadCancelled();

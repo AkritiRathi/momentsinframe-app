@@ -32,6 +32,11 @@ yarn-error.*
 
 # local env files
 .env*.local
+# Every env file stays off GitHub — this project is PUBLIC (2026-12-10, the user: "Yes").
+# [Was: only .env*.local, so a plain .env would have been uploaded.] Same as the website.
+.env
+.env.*
+!.env.example
 
 # typescript
 *.tsbuildinfo

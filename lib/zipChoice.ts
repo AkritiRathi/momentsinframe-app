@@ -97,6 +97,10 @@ export async function chooseZip(o: {
         onPress: async () => {
           if (sending) return;
           sending = true;
+          // 2026-12-10 overnight check (the user: "Yes"): something shows at once while it
+          // sends (up to 20 s), like the website's "Sending…". No buttons: it closes when the
+          // answer comes.
+          showAlert('Sending…', 'Sending your request for the download link.', []);
           let r: { success?: boolean; email?: string; error?: string } | null = null;
           try {
             r = await requestZipEmail(slug, inScreenOrder(ids, o.rows ?? []));

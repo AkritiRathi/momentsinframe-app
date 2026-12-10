@@ -151,7 +151,7 @@ export default function WhitelistScreen() {
       </View>
 
       <Text style={styles.subtitle}>
-        Only numbers on this list can register as organisers.
+        Only numbers on this list can register as Organisers.
       </Text>
 
       {loading ? (

@@ -198,7 +198,8 @@ export async function getMyEmail(ms = 15000): Promise<string | undefined> {
 }
 
 // One request with a timeout, for the email steps (PUT / DELETE have no helper above).
-async function sendJson(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: object): Promise<any> {
+// offline: the message when there is no answer (2026-12-10: the ZIP email request says "send", not "save").
+async function sendJson(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: object, offline = "Couldn't save. Please check your connection and try again."): Promise<any> {
   const { signal, clear } = makeTimeout(20000);
   try {
     const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -210,7 +211,7 @@ async function sendJson(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: 
     await handleUnauthorised(res);
     return await res.json().catch(() => ({ error: 'Please try again in a moment.' }));
   } catch {
-    return { error: "Couldn't save. Please check your connection and try again." };
+    return { error: offline };
   } finally {
     clear();
   }
@@ -234,7 +235,9 @@ export async function removeMyEmail(): Promise<{ success?: boolean; error?: stri
 // ⭐ "EMAIL ME THE DOWNLOAD LINK" (2026-12-06, the user's Point 3): the server
 // checks access once and builds the ZIP in the background. { success, email } or { error }.
 export async function requestZipEmail(slug: string, photoIds: string[]): Promise<{ success?: boolean; email?: string; error?: string }> {
-  return sendJson('POST', `/api/native/events/${encodeURIComponent(slug)}/zip-email`, { photoIds });
+  // The website's wording when offline (2026-12-10 overnight check, the user: "Yes").
+  return sendJson('POST', `/api/native/events/${encodeURIComponent(slug)}/zip-email`, { photoIds },
+    "Couldn't send the request. Please check your connection and try again.");
 }
 
 export async function checkWhitelist(phone: string): Promise<{ whitelisted: boolean }> {

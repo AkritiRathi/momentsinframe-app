@@ -78,6 +78,8 @@ export default function EventDetailScreen() {
   const [deletePasswordError, setDeletePasswordError] = useState<string | null>(null);
   const [deletePasswordLoading, setDeletePasswordLoading] = useState(false);
   const [allowGuestDelete, setAllowGuestDelete] = useState(params.allow_guest_delete === 'true');
+  // Open Event: ignores a second tap while the first is opening (2026-12-10).
+  const openingEventRef = useRef(false);
   const [viewOnly, setViewOnly] = useState(params.view_only === 'true');
   const [isClosed, setIsClosed] = useState(params.is_closed === 'true');
   const [findMyPhotos, setFindMyPhotos] = useState(params.find_my_photos === 'true');
@@ -1044,42 +1046,49 @@ export default function EventDetailScreen() {
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.openBtn}
-          onPress={async () => {
-            // The same preparation the My Events card's "Open Event →" did (removed
-            // 2026-12-10): the event saved to this phone's event list + the owner read fresh.
-            let ownerPhone = params.organiserPhone ?? '';
-            try {
-              const fresh = await joinEvent(params.join_code, params.organiserPhone || undefined);
-              if (!fresh.error && fresh.event?.owner_phone) {
-                ownerPhone = fresh.event.owner_phone;
-                await saveJoinedEvent({
-                  slug: params.slug,
-                  name: params.name,
-                  expiresAt: params.expires_at,
-                  joinCode: params.join_code,
-                  createdAt: params.created_at,
-                  allowGuestDelete,
-                  isOrganiser: true,
-                  ownerPhone,
-                });
-              }
-            } catch {}
+          onPress={() => {
+            // ⭐ 2026-12-10 overnight check (the user: "Yes"): opens AT ONCE — it used to wait
+            // up to 15 s for the server, with no spinner, and a second tap opened the event
+            // twice. A second tap within 1.5 s now does nothing.
+            if (openingEventRef.current) return;
+            openingEventRef.current = true;
+            setTimeout(() => { openingEventRef.current = false; }, 1500);
+            // The preparation the My Events card's "Open Event →" did (removed 2026-12-10)
+            // now runs quietly in the background: the event saved to this phone's event
+            // list with the owner read fresh. Nothing waits for it.
+            void (async () => {
+              try {
+                const fresh = await joinEvent(params.join_code, params.organiserPhone || undefined);
+                if (!fresh.error && fresh.event?.owner_phone) {
+                  await saveJoinedEvent({
+                    slug: params.slug,
+                    name: params.name,
+                    expiresAt: params.expires_at,
+                    joinCode: params.join_code,
+                    createdAt: params.created_at,
+                    allowGuestDelete,
+                    isOrganiser: true,
+                    ownerPhone: fresh.event.owner_phone,
+                  });
+                }
+              } catch {}
+            })();
             router.push({
-            pathname: '/event',
-            params: {
-              slug: params.slug,
-              name: params.name,
-              expiresAt: params.expires_at,
-              createdAt: params.created_at,
-              isAdmin: 'true',
-              adminPhone: params.organiserPhone ?? '',
-              allowGuestDelete: allowGuestDelete ? 'true' : 'false',
-              viewOnly: viewOnly ? 'true' : 'false',
-              role: 'organiser',
-              joinCode: params.join_code,
-              ownerPhone,
-            },
-          });
+              pathname: '/event',
+              params: {
+                slug: params.slug,
+                name: params.name,
+                expiresAt: params.expires_at,
+                createdAt: params.created_at,
+                isAdmin: 'true',
+                adminPhone: params.organiserPhone ?? '',
+                allowGuestDelete: allowGuestDelete ? 'true' : 'false',
+                viewOnly: viewOnly ? 'true' : 'false',
+                role: 'organiser',
+                joinCode: params.join_code,
+                ownerPhone: params.organiserPhone ?? '',
+              },
+            });
           }}
         >
           <Text style={styles.openBtnText}>Open Event</Text>

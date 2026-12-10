@@ -175,7 +175,12 @@ export async function downloadZips(screen: ZipScreen, ids: string[]): Promise<vo
     }
     // (d)(e) The server's own sentence, or the connection line — never a code.
     const reason = e instanceof ServerRefusal && e.message ? e.message : CONNECTION_MESSAGE;
-    s.showAlert('Error', `Download failed: ${reason}`);
+    // 2026-12-10 overnight check (the user: "Yes"): say how many ZIPs were already saved,
+    // as the Cancel message does — so nobody downloads them all again.
+    const saved = savedBatches > 0
+      ? ` ${savedBatches} of ${totalBatches} ZIP${totalBatches === 1 ? '' : 's'} ${savedBatches === 1 ? 'was' : 'were'} saved before it stopped.`
+      : '';
+    s.showAlert('Error', `Download failed: ${reason}${saved}`);
   } finally {
     s.setBusy(false);
     s.setBytes(null);

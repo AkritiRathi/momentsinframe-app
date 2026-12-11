@@ -18,6 +18,9 @@ import { checkWhitelist, checkUserStatus, deleteAccount, organiserLogin, logoutU
 import { NavRow, ExpandRow, SubRow } from '../../components/SettingsRows';
 import YourDetailsPage from '../../components/YourDetailsPage';
 
+// F-b (2026-12-11): the last "is this number an Organiser?" answer seen on this phone.
+const LAST_WHITELIST_KEY = 'last_whitelist_answer';
+
 export default function HomeScreen() {
   const router = useRouter();
   const { showAlert, alertOverlay } = useAlert();
@@ -56,13 +59,30 @@ export default function HomeScreen() {
 
         const [status, whitelistResult, accountName] = await Promise.all([
           checkUserStatus(p.mobile).catch(() => ({ active: true })),
-          checkWhitelist(p.mobile).catch(() => ({ whitelisted: false })),
+          // ⭐ 2026-12-11 (the user: "Yes to both" — F-b): a check that could not be
+          // answered (no connection, or the server's "try again") uses the LAST answer
+          // saved on this phone instead of "no", so Organiser login does not vanish
+          // offline. Saved in AsyncStorage, which Log out / sign-out clear. Only shows
+          // the button — the server still checks everything.
+          checkWhitelist(p.mobile)
+            .then(async (r: any) => {
+              if (r && !r.error && typeof r.whitelisted === 'boolean') {
+                await AsyncStorage.setItem(LAST_WHITELIST_KEY, r.whitelisted ? '1' : '0').catch(() => {});
+                return { whitelisted: r.whitelisted };
+              }
+              throw new Error('not answered');
+            })
+            .catch(async () => ({ whitelisted: (await AsyncStorage.getItem(LAST_WHITELIST_KEY).catch(() => null)) === '1' })),
           getMyName().catch(() => null),
         ]);
 
         // ⛔ Only a clear "not active" signs out; an answer without it does not.
         if (status.active === false) {
           await clearUserProfile();
+          // ⭐ 2026-12-11 (the user: "Yes" — h5): also the phone's saved lists
+          // (joined events, bell upload entries), exactly like Log out, so the next
+          // person signing in on this phone never sees this person's lists.
+          await AsyncStorage.clear();
           // ⭐ 2026-12-11 (the user: "Yes to all" — overnight report low item #7):
           // straight to sign-in, as the rest of the app does (lib/api.ts) — the old
           // '/(auth)/login' only redirected back to Home.

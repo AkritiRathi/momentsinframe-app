@@ -29,15 +29,17 @@ export default function OrganiserLoginScreen() {
   // The shared reset pop-up (2026-12-10): the mobile number it resets, or null when closed.
   const [resetFor, setResetFor] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (modeParam === 'forgot') {
-      setMode('forgot');
-      return;
-    }
-    (async () => {
+  // ⭐ 2026-12-11 (the user: "Yes" — h7 + h11): the first check never leaves a
+  // silent spinner or a wrong "Create password". The checking screen draws the
+  // pop-ups now; an answer without a clear yes / no (no connection, or the server
+  // could not check) says so, with Try again (checks again) and Go back.
+  const leave = () => { router.canGoBack() ? router.back() : router.replace('/(auth)/home'); };
+  async function runCheck() {
       const profile = await getUserProfile();
       if (!profile) {
-        showAlert('Error', 'Could not load your profile. Please restart the app.');
+        showAlert('Error', 'Could not load your profile. Please restart the app.', [
+          { text: 'OK', onPress: () => router.replace('/(auth)/home') },
+        ]);
         return;
       }
       // If a session is already saved on this device, skip password and go straight to My Events
@@ -50,13 +52,25 @@ export default function OrganiserLoginScreen() {
       // Organiser screen found the saved password had run out (lib/auth.ts
       // openOrganiserLoginExpired) — say so here, on a screen of its own.
       if (expired === '1') showAlert('Session expired', 'Please log in again.');
+      const couldNotCheck = () => showAlert("Couldn't connect", 'Please check your connection and try again.', [
+        { text: 'Go back', style: 'cancel', onPress: leave },
+        { text: 'Try again', onPress: () => { void runCheck(); } },
+      ]);
       try {
         const result = await organiserExists(profile.mobile);
+        if (typeof result?.exists !== 'boolean') { couldNotCheck(); return; }
         setMode(result.exists ? 'login' : 'setup');
       } catch {
-        showAlert('Error', 'Could not connect. Please check your connection and try again.');
+        couldNotCheck();
       }
-    })();
+  }
+
+  useEffect(() => {
+    if (modeParam === 'forgot') {
+      setMode('forgot');
+      return;
+    }
+    void runCheck();
   }, []);
 
   async function handleSetup() {
@@ -188,6 +202,7 @@ export default function OrganiserLoginScreen() {
     return (
       <SafeAreaView style={styles.container}>
         <ActivityIndicator style={{ flex: 1 }} color={Colors.accent} />
+        {alertOverlay}
       </SafeAreaView>
     );
   }

@@ -6,8 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { getOrganiserPassword, openOrganiserLoginExpired } from '../../lib/auth';
-import { pickerFarFuture } from '../../lib/pickerLimits';
+import { getOrganiserPassword, openOrganiserLoginExpired, saveOrganiserSession } from '../../lib/auth';
+import { phoneDateString, pickerFarFuture } from '../../lib/pickerLimits';
 import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
 import { createEvent, organiserLogin } from '../../lib/api';
 import { Colors } from '../../constants/colors';
@@ -23,12 +23,6 @@ function formatDisplay(date: Date): string {
   return `${dd}/${mm}/${yyyy}`;
 }
 
-function toAPIFormat(date: Date): string {
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, '0');
-  const dd = String(date.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
 
 export default function CreateEventScreen() {
   const router = useRouter();
@@ -36,6 +30,9 @@ export default function CreateEventScreen() {
   const [name, setName] = useState('');
   const [expiryDate, setExpiryDate] = useState<Date | null>(null);
   const [showPicker, setShowPicker] = useState(false);
+  // ⭐ 2026-12-11 (the user: "Yes" — h9): the iPhone calendar's own date while it is
+  // open — Done sets the expiry, Cancel leaves it as it was (like Extend expiry).
+  const [iosPickerDate, setIosPickerDate] = useState<Date>(new Date());
   const [loading, setLoading] = useState(false);
   // ⭐ "Photographer's photos event" (2026-11-11, the user): ONE switch, off by
   // default, chosen here and never changed afterwards (the server refuses it).
@@ -81,6 +78,10 @@ export default function CreateEventScreen() {
       // now checks the password only from a phone signed in with that number).
       const data = await organiserLogin(profile.mobile, password.trim());
       if (!data.success) { setPasswordError(data.error || 'Incorrect password.'); return; }
+      // ⭐ 2026-12-11 (the user: "Yes" — h6): save the password just confirmed, as
+      // Organiser Login does — the next step uses the saved one, and a run-out saved
+      // password used to send the Organiser to Login right after typing the right one.
+      await saveOrganiserSession(password.trim());
       setCreateStep('confirm');
     } catch { setPasswordError('Could not verify. Try again.'); }
     finally { setVerifying(false); }
@@ -100,7 +101,7 @@ export default function CreateEventScreen() {
         return;
       }
 
-      const result = await createEvent(profile.mobile, organiserPassword, name.trim(), toAPIFormat(expiryDate!), photographersPhotos);
+      const result = await createEvent(profile.mobile, organiserPassword, name.trim(), phoneDateString(expiryDate!), photographersPhotos);
       if (result.error) {
         showAlert('Error', result.error);
         return;
@@ -148,7 +149,7 @@ export default function CreateEventScreen() {
             <Text style={styles.charCount}>{name.length}/50</Text>
 
             <Text style={styles.label}>EXPIRY DATE</Text>
-            <TouchableOpacity style={styles.dateBtn} onPress={() => { Keyboard.dismiss(); setShowPicker(true); }}>
+            <TouchableOpacity style={styles.dateBtn} onPress={() => { Keyboard.dismiss(); if (Platform.OS === 'ios') setIosPickerDate(expiryDate ?? tomorrow); setShowPicker(true); }}>
               <Text style={expiryDate ? styles.dateBtnText : styles.dateBtnPlaceholder}>
                 {expiryDate ? formatDisplay(expiryDate) : 'Select date'}
               </Text>
@@ -195,19 +196,19 @@ export default function CreateEventScreen() {
                     <Text style={styles.iosPickerTitle}>Select expiry date</Text>
                     <View style={{ alignItems: 'center' }}>
                       <DateTimePicker
-                        value={expiryDate ?? tomorrow}
+                        value={iosPickerDate}
                         mode="date"
                         display="inline"
                         minimumDate={today}
                         maximumDate={pickerFarFuture()}
-                        onChange={(_, selected) => { if (selected) setExpiryDate(selected); }}
+                        onChange={(_, selected) => { if (selected) setIosPickerDate(selected); }}
                       />
                     </View>
                     <View style={styles.iosPickerBtns}>
                       <TouchableOpacity style={styles.iosPickerCancelBtn} onPress={() => setShowPicker(false)}>
                         <Text style={styles.iosPickerCancelText}>Cancel</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity style={styles.iosPickerConfirmBtn} onPress={() => setShowPicker(false)}>
+                      <TouchableOpacity style={styles.iosPickerConfirmBtn} onPress={() => { setExpiryDate(iosPickerDate); setShowPicker(false); }}>
                         <Text style={styles.iosPickerConfirmText}>Done</Text>
                       </TouchableOpacity>
                     </View>

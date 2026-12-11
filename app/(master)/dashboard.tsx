@@ -38,6 +38,9 @@ export default function DashboardScreen() {
   const { showAlert, alertOverlay } = useAlert();
   const [events, setEvents] = useState<Event[]>([]);
   const [loading, setLoading] = useState(true);
+  // ⭐ 2026-12-11 (the user: "Yes to both" — F-a): the list could not be read —
+  // never "No events yet" for an Organiser who has events.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [dropPos, setDropPos] = useState({ top: 0, right: 0 });
   const gearRef = useRef<TouchableOpacity>(null);
@@ -71,9 +74,10 @@ export default function DashboardScreen() {
     if (!p || !pass) return;
     try {
       const result = await listEvents(p, pass);
-      if (result.events) setEvents(result.events);
+      if (result.events) { setEvents(result.events); setLoadFailed(false); }
+      else setLoadFailed(true);
     } catch {
-      // silently fail on refresh
+      setLoadFailed(true);
     }
   }, [organiserPhone, organiserPassword]);
 
@@ -248,7 +252,16 @@ export default function DashboardScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.accent} />}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={styles.emptyText}>No events yet. Tap "+ New event" to create one.</Text>
+            {loadFailed ? (
+              // One line, "Try again" as the last words — like the guest's
+              // "Couldn't check for new events. Try again" (2026-11-05).
+              <Text style={styles.emptyText}>
+                Couldn't load your events.{' '}
+                <Text style={styles.emptyRetry} onPress={() => { void load(); }}>Try again</Text>
+              </Text>
+            ) : (
+              <Text style={styles.emptyText}>No events yet. Tap "+ New event" to create one.</Text>
+            )}
           </View>
         }
       />
@@ -321,6 +334,7 @@ headerTitle: { ...Typography.sectionHeading, color: Colors.white },
   openEventText: { fontSize: 13, fontWeight: '700', color: Colors.accent },
   empty: { alignItems: 'center', paddingTop: 60 },
   emptyText: { fontSize: 14, color: Colors.textMuted, textAlign: 'center' },
+  emptyRetry: { fontSize: 14, fontWeight: '700', color: Colors.accent },
   logoutBtn: { padding: 20, alignItems: 'center', borderTopWidth: 0.5, borderTopColor: '#1A1A1A' },
   logoutText: { ...Typography.buttonText, color: '#666' },
   dropBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },

@@ -7,8 +7,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Clipboard } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import * as Contacts from 'expo-contacts';
-import { getOrganiserPassword, openOrganiserLoginExpired } from '../../lib/auth';
-import { pickerFarFuture } from '../../lib/pickerLimits';
+import { getOrganiserPassword, openOrganiserLoginExpired, saveOrganiserSession } from '../../lib/auth';
+import { phoneDateString, pickerFarFuture } from '../../lib/pickerLimits';
 import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
 import { showPermissionDeniedAlert, shouldShowDeniedAlert } from '../../lib/priming';
 import { useAppPermission } from '../../lib/permissions';
@@ -565,7 +565,7 @@ export default function EventDetailScreen() {
         minimumDate: today,
         onChange: async (event, date) => {
           if (event.type !== 'set' || !date) return;
-          const iso = date.toISOString().split('T')[0];
+          const iso = phoneDateString(date);
           const profile = await getUserProfile();
           const pw = await getOrganiserPassword();
           if (!pw) { openOrganiserLoginExpired(router); return; }
@@ -583,7 +583,7 @@ export default function EventDetailScreen() {
 
   async function confirmExtendIos() {
     setShowExtendPicker(false);
-    const iso = extendPickerDate.toISOString().split('T')[0];
+    const iso = phoneDateString(extendPickerDate);
     const profile = await getUserProfile();
     const pw = await getOrganiserPassword();
     if (!pw) { openOrganiserLoginExpired(router); return; }
@@ -612,6 +612,10 @@ export default function EventDetailScreen() {
       // now checks the password only from a phone signed in with that number).
       const data = await organiserLogin(profile.mobile, deletePassword.trim());
       if (!data.success) { setDeletePasswordError(data.error || 'Incorrect password.'); return; }
+      // ⭐ 2026-12-11 (the user: "Yes" — h6): save the password just confirmed, as
+      // Organiser Login does — the next step uses the saved one, and a run-out saved
+      // password used to send the Organiser to Login right after typing the right one.
+      await saveOrganiserSession(deletePassword.trim());
       setDeleteStep('confirm');
     } catch { setDeletePasswordError('Could not verify. Try again.'); }
     finally { setDeletePasswordLoading(false); }

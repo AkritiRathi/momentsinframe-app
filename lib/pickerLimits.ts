@@ -21,3 +21,18 @@ export function pickerEndOfToday(): Date {
   d.setHours(23, 59, 59, 999);
   return d;
 }
+
+/**
+ * ⭐ 2026-12-11 (the user: "Yes" — h10): the chosen day as the phone shows it,
+ * "YYYY-MM-DD" — what New event and Extend expiry send to the server (which makes
+ * it the end of that day in India). NEVER `toISOString()` for this: that is world
+ * time, and midnight on an Indian phone is still the DAY BEFORE in world time, so
+ * Extend expiry used to save one day early for an expired event (the calendar
+ * opens on tomorrow 00:00 there). Moved here unchanged from create-event.tsx.
+ */
+export function phoneDateString(date: Date): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}

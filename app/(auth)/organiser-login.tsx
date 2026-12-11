@@ -34,7 +34,9 @@ export default function OrganiserLoginScreen() {
   // pop-ups now; an answer without a clear yes / no (no connection, or the server
   // could not check) says so, with Try again (checks again) and Go back.
   const leave = () => { router.canGoBack() ? router.back() : router.replace('/(auth)/home'); };
-  async function runCheck() {
+  // `first`: only the first check says "Session expired" (2026-12-11, the user: "Yes to
+  // all" — Try again no longer flashes it again before "Couldn't connect").
+  async function runCheck(first = true) {
       const profile = await getUserProfile();
       if (!profile) {
         showAlert('Error', 'Could not load your profile. Please restart the app.', [
@@ -51,10 +53,10 @@ export default function OrganiserLoginScreen() {
       // ⭐ 2026-12-11 (the user: "Yes" — overnight report low item #14): an
       // Organiser screen found the saved password had run out (lib/auth.ts
       // openOrganiserLoginExpired) — say so here, on a screen of its own.
-      if (expired === '1') showAlert('Session expired', 'Please log in again.');
+      if (first && expired === '1') showAlert('Session expired', 'Please log in again.');
       const couldNotCheck = () => showAlert("Couldn't connect", 'Please check your connection and try again.', [
         { text: 'Go back', style: 'cancel', onPress: leave },
-        { text: 'Try again', onPress: () => { void runCheck(); } },
+        { text: 'Try again', onPress: () => { void runCheck(false); } },
       ]);
       try {
         const result = await organiserExists(profile.mobile);

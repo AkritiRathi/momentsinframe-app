@@ -60,8 +60,10 @@ export default function DashboardScreen() {
   // behind Manage Event and the top-level screens now.
   useFocusEffect(
     useCallback(() => {
+      // ⭐ 2026-12-11 (the user: "Yes"): Android back goes to Home, like the ← and
+      // "Switch to Guest" (was: closed the app, set 2026-11-01).
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-        BackHandler.exitApp();
+        router.replace('/(auth)/home');
         return true;
       });
       return () => sub.remove();
@@ -219,7 +221,11 @@ export default function DashboardScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <View>
+        {/* ⭐ 2026-12-11 (the user: "Yes"): ← goes to Home, exactly as "Switch to Guest". */}
+        <TouchableOpacity onPress={handleSwitchToGuest} style={styles.backBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Text style={styles.backArrow}>←</Text>
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
           <Text style={styles.headerTitle}>My Events</Text>
           <Text style={styles.headerSub}>{events.length} event{events.length !== 1 ? 's' : ''}</Text>
         </View>
@@ -306,6 +312,8 @@ const styles = StyleSheet.create({
 headerTitle: { ...Typography.sectionHeading, color: Colors.white },
   headerSub: { fontSize: 13, color: Colors.textMuted, marginTop: 2 },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  backBtn: { marginRight: 12 },
+  backArrow: { fontSize: 24, color: Colors.textMuted },
   newBtn: { backgroundColor: Colors.accent, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 7 },
   newBtnText: { fontSize: 12, fontWeight: '800', color: Colors.background },
   settingsBtn: { padding: 4 },

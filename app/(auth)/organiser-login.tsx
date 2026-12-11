@@ -17,7 +17,7 @@ type Mode = 'checking' | 'setup' | 'login' | 'forgot';
 
 export default function OrganiserLoginScreen() {
   const router = useRouter();
-  const { mode: modeParam } = useLocalSearchParams<{ mode?: string }>();
+  const { mode: modeParam, expired } = useLocalSearchParams<{ mode?: string; expired?: string }>();
   const { showAlert, alertOverlay } = useAlert();
   const [mode, setMode] = useState<Mode>('checking');
   const [forgotStep, setForgotStep] = useState<'send' | 'verify' | 'reset'>('send');
@@ -46,6 +46,10 @@ export default function OrganiserLoginScreen() {
         router.replace('/(master)/dashboard');
         return;
       }
+      // ⭐ 2026-12-11 (the user: "Yes" — overnight report low item #14): an
+      // Organiser screen found the saved password had run out (lib/auth.ts
+      // openOrganiserLoginExpired) — say so here, on a screen of its own.
+      if (expired === '1') showAlert('Session expired', 'Please log in again.');
       try {
         const result = await organiserExists(profile.mobile);
         setMode(result.exists ? 'login' : 'setup');

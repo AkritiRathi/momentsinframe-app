@@ -6,7 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { getOrganiserPassword } from '../../lib/auth';
+import { getOrganiserPassword, openOrganiserLoginExpired } from '../../lib/auth';
+import { pickerFarFuture } from '../../lib/pickerLimits';
 import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
 import { createEvent, organiserLogin } from '../../lib/api';
 import { Colors } from '../../constants/colors';
@@ -91,7 +92,9 @@ export default function CreateEventScreen() {
     try {
       const profile = await getUserProfile();
       const organiserPassword = await getOrganiserPassword();
-      if (!profile || !organiserPassword) {
+      // ⭐ 2026-12-11 (the user: "Yes"): a run-out saved password → the one shared step (lib/auth.ts).
+      if (!organiserPassword) { openOrganiserLoginExpired(router); return; }
+      if (!profile) {
         showAlert('Session expired', 'Please log in again.');
         router.replace('/(auth)/home');
         return;
@@ -196,6 +199,7 @@ export default function CreateEventScreen() {
                         mode="date"
                         display="inline"
                         minimumDate={today}
+                        maximumDate={pickerFarFuture()}
                         onChange={(_, selected) => { if (selected) setExpiryDate(selected); }}
                       />
                     </View>

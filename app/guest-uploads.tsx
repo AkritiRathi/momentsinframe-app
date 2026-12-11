@@ -904,13 +904,17 @@ export default function GuestUploadsScreen() {
       onDeleted: (_mode, skipped) => {
         if (skipped.includes(photoId)) return; // not deleted: it stays on screen
         markGalleryChanged(eventSlug); // the event screen behind reloads on return
-        const newPhotos = photos.filter(p => p.id !== photoId);
-        if (newPhotos.length === 0) {
-          setLightboxVisible(false);
-        } else {
-          setLightboxIndex(prev => Math.min(prev, newPhotos.length - 1));
-        }
-        setPhotos(newPhotos);
+        // ⭐ 2026-12-11 (the user: "Yes" — overnight report low item #6): the
+        // list is updated from its LATEST state (as the Event screen does), so
+        // a change made while the delete was on its way is not undone.
+        // The close / stay decision is made from that same latest list (the
+        // way the Recycle bin's removeFromList does).
+        setPhotos(prev => {
+          const next = prev.filter(p => p.id !== photoId);
+          if (next.length === 0) setLightboxVisible(false);
+          else setLightboxIndex(i => Math.min(i, next.length - 1));
+          return next;
+        });
       },
     });
   }

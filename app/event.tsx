@@ -56,6 +56,7 @@ import {
   getLastVisitedAt, saveLastVisitedAt,
 } from '../lib/storage';
 import { getOrganiserPassword } from '../lib/auth';
+import { pickerEndOfToday } from '../lib/pickerLimits';
 import { setupNotifications, showUploadCompleteNotification, showDownloadCompleteNotification } from '../lib/notifications';
 import * as Notifications from 'expo-notifications';
 import { showPermissionDeniedAlert, shouldShowDeniedAlert } from '../lib/priming';
@@ -2536,7 +2537,22 @@ export default function EventScreen() {
     const dateStr = date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
     try {
       await BackgroundUpload?.startService('Uploading photos', `Scanning photos from ${dateStr}…`);
-      backgroundUploadTask();
+      // ⭐ 2026-12-11 (the user: "Yes to all" — overnight report low item #9):
+      // the task runs on its own; if it fails before it can report back (for
+      // example reading the phone's photos for that date), "Scanning gallery…",
+      // the blocked Upload and the Android notification no longer stay on.
+      backgroundUploadTask().catch(async () => {
+        try { await BackgroundUpload?.stopService(); } catch {}
+        _bgCompleteCb = null;
+        _bgCancelled = false;
+        setBgCancelRequested(false);
+        setBgUploadProgress({ current: 0, total: 0 });
+        setBgUploading(false);
+        // L-c (2026-12-11, the user: "Yes to all"): it may stop after some photos
+        // were already uploaded — say "stopped" and show the photos that made it.
+        showAlert('Upload stopped', 'Please try again.');
+        void loadPhotos();
+      });
     } catch {
       setBgUploading(false);
       showAlert('Upload failed', 'Could not start background upload. Please try again.');
@@ -4218,7 +4234,7 @@ export default function EventScreen() {
                     value={datePickerDate}
                     mode="date"
                     display="inline"
-                    maximumDate={new Date()}
+                    maximumDate={pickerEndOfToday()}
                     onChange={(_: any, date?: Date) => { if (date) setDatePickerDate(date); }}
                   />
                 </View>
@@ -4330,7 +4346,29 @@ export default function EventScreen() {
                             const ids = (n.photo_ids && n.photo_ids.length > 0) ? n.photo_ids : [n.photo_id!];
                             const batches = [];
                             for (let i = 0; i < ids.length; i += 20) batches.push(ids.slice(i, i + 20));
-                            const results = await Promise.all(batches.map(batch => getPhotoUrls(slug, batch)));
+                            // ⭐ 2026-12-11 (the user: "Yes to all" — overnight report low
+                            // item #8): never a silent tap. The alert box sits under this
+                            // panel, so the panel closes first (as Retry below does).
+                            let results: { urls?: Record<string, any>; error?: string }[];
+                            try {
+                              results = await Promise.all(batches.map(batch => getPhotoUrls(slug, batch)));
+                            } catch {
+                              results = [];
+                            }
+                            // L-a (2026-12-11, the user: "Yes to all"): the server's own reason
+                            // when it gave one (e.g. removed from the event); the connection
+                            // line only when there was no answer at all.
+                            const said = results.find(r => r && typeof r.error === 'string' && r.error)?.error;
+                            // 2026-12-11 (the user: "Yes"): one photo → "photo", 2 or more → "photos";
+                            // every bell pop-up has a heading AND a grey message, like all the others.
+                            const one = ids.length === 1;
+                            const loadHeading = one ? "Couldn't load the photo." : "Couldn't load the photos.";
+                            if (results.length === 0 || results.some(r => !r || r.error)) {
+                              setNotificationsVisible(false);
+                              if (said) showAlert(loadHeading, said);
+                              else showAlert(loadHeading, 'Please check your connection and try again.');
+                              return;
+                            }
                             const urlMap = Object.assign({}, ...results.map(r => r.urls ?? {}));
                             const entries = ids
                               .map(id => {
@@ -4339,7 +4377,11 @@ export default function EventScreen() {
                                 return uri ? { status: 'upgraded' as const, uri, filename: '', section: null, existingPhotoId: undefined } : null;
                               })
                               .filter(Boolean) as { status: 'upgraded'; uri: string; filename: string; section: null; existingPhotoId: undefined }[];
-                            if (entries.length === 0) return;
+                            if (entries.length === 0) {
+                              setNotificationsVisible(false);
+                              showAlert(loadHeading, one ? 'This photo is no longer in the event.' : 'These photos are no longer in the event.');
+                              return;
+                            }
                             setDuplicateResults(entries);
                             setDuplicateViewerIndex(0);
                             setNotificationsVisible(false);

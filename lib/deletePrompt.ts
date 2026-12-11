@@ -61,6 +61,15 @@ export function askAndDeletePhotos(opts: DeleteRequest): void {
       // One call; the server reads the caller from the login token and
       // decides every permission itself.
       const result = await deletePhotos(slug, photoIds, recycle, reviewed);
+      // ⭐ 2026-12-11 (the user: "Yes"): a long list stopped part-way — some
+      // photos were already moved or deleted. Refresh the screen, then say so.
+      if (result?.partial && Array.isArray(result.done) && result.done.length > 0) {
+        await onDeleted(recycle ? 'recycle' : 'permanent', result.skipped ?? []);
+        if (recycle) showAlert('Not all photos were moved', 'Some photos were moved to the Recycle bin before something went wrong. Please try again for the rest.');
+        else showAlert('Not all photos were deleted', 'Some photos were deleted before something went wrong. Please try again for the rest.');
+        return;
+      }
+      if (result?.failed) { showAlert('Something went wrong', 'Please try again.'); return; }
       if (result?.error) { showAlert('Error', result.error); return; }
       const skipped = result?.skipped ?? [];
       await onDeleted(recycle ? 'recycle' : 'permanent', skipped);

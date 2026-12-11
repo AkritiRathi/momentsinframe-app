@@ -7,7 +7,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Clipboard } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import * as Contacts from 'expo-contacts';
-import { getOrganiserPassword } from '../../lib/auth';
+import { getOrganiserPassword, openOrganiserLoginExpired } from '../../lib/auth';
+import { pickerFarFuture } from '../../lib/pickerLimits';
 import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
 import { showPermissionDeniedAlert, shouldShowDeniedAlert } from '../../lib/priming';
 import { useAppPermission } from '../../lib/permissions';
@@ -179,7 +180,8 @@ export default function EventDetailScreen() {
 
   const loadCoadmins = useCallback(async () => {
     const pw = await getOrganiserPassword();
-    if (!pw || !params.organiserPhone) return;
+    if (!pw) { openOrganiserLoginExpired(router); return; }
+    if (!params.organiserPhone) return;
     setCoadminsLoading(true);
     try {
       const result = await listCoadmins(params.slug, params.organiserPhone, pw);
@@ -222,7 +224,8 @@ export default function EventDetailScreen() {
 
   const loadAllowedGuests = useCallback(async () => {
     const pw = await getOrganiserPassword();
-    if (!pw || !params.organiserPhone) return;
+    if (!pw) { openOrganiserLoginExpired(router); return; }
+    if (!params.organiserPhone) return;
     setAllowedGuestsLoading(true);
     try {
       const [allowedResult, joinedResult] = await Promise.all([
@@ -268,7 +271,8 @@ export default function EventDetailScreen() {
 
   const loadJoinedGuests = useCallback(async () => {
     const pw = await getOrganiserPassword();
-    if (!pw || !params.organiserPhone) return;
+    if (!pw) { openOrganiserLoginExpired(router); return; }
+    if (!params.organiserPhone) return;
     setJoinedGuestsLoading(true);
     try {
       const result = await listJoinedGuestsForUser(params.slug, params.organiserPhone);
@@ -309,7 +313,8 @@ export default function EventDetailScreen() {
 
   async function handleToggleGuestDelete(value: boolean) {
     const pw = await getOrganiserPassword();
-    if (!pw || !params.organiserPhone) return;
+    if (!pw) { openOrganiserLoginExpired(router); return; }
+    if (!params.organiserPhone) return;
     setSettingsUpdating(true);
     const result = await updateEventSettings(params.slug, params.organiserPhone, pw, { allowGuestDelete: value });
     setSettingsUpdating(false);
@@ -355,7 +360,8 @@ export default function EventDetailScreen() {
 
   async function saveSettings(settings: { isClosed?: boolean; closeMode?: 'keep' | 'fresh'; viewOnly?: boolean }) {
     const pw = await getOrganiserPassword();
-    if (!pw || !params.organiserPhone) return false;
+    if (!pw) { openOrganiserLoginExpired(router); return false; }
+    if (!params.organiserPhone) return false;
     setSettingsUpdating(true);
     const result = await updateEventSettings(params.slug, params.organiserPhone, pw, settings);
     setSettingsUpdating(false);
@@ -429,7 +435,8 @@ export default function EventDetailScreen() {
 
   async function blockFromInviteOffList(mobile: string) {
     const pw = await getOrganiserPassword();
-    if (!pw || !params.organiserPhone) return;
+    if (!pw) { setInviteOffList(null); openOrganiserLoginExpired(router); return; }
+    if (!params.organiserPhone) return;
     setBlockingPhone(mobile);
     try {
       const res = await setGuestBlocked(params.slug, mobile, true, params.organiserPhone, pw);
@@ -469,7 +476,8 @@ export default function EventDetailScreen() {
           text: value ? 'Turn on' : 'Turn off',
           onPress: async () => {
             const pw = await getOrganiserPassword();
-            if (!pw || !params.organiserPhone) return;
+            if (!pw) { openOrganiserLoginExpired(router); return; }
+            if (!params.organiserPhone) return;
             setSettingsUpdating(true);
             const result = await updateEventSettings(params.slug, params.organiserPhone, pw, { findMyPhotosEnabled: value });
             setSettingsUpdating(false);
@@ -499,7 +507,8 @@ export default function EventDetailScreen() {
           text: value ? 'Show all' : 'Turn off',
           onPress: async () => {
             const pw = await getOrganiserPassword();
-            if (!pw || !params.organiserPhone) return;
+            if (!pw) { openOrganiserLoginExpired(router); return; }
+            if (!params.organiserPhone) return;
             setSettingsUpdating(true);
             const result = await updateEventSettings(params.slug, params.organiserPhone, pw, { showAllPhotos: value });
             setSettingsUpdating(false);
@@ -559,7 +568,8 @@ export default function EventDetailScreen() {
           const iso = date.toISOString().split('T')[0];
           const profile = await getUserProfile();
           const pw = await getOrganiserPassword();
-          if (!profile || !pw) return;
+          if (!pw) { openOrganiserLoginExpired(router); return; }
+          if (!profile) return;
           const result = await extendEvent(params.slug, profile.mobile, pw, iso);
           if (result.error) {
             showAlert('Error', result.error);
@@ -576,7 +586,8 @@ export default function EventDetailScreen() {
     const iso = extendPickerDate.toISOString().split('T')[0];
     const profile = await getUserProfile();
     const pw = await getOrganiserPassword();
-    if (!profile || !pw) return;
+    if (!pw) { openOrganiserLoginExpired(router); return; }
+    if (!profile) return;
     const result = await extendEvent(params.slug, profile.mobile, pw, iso);
     if (result.error) {
       showAlert('Error', result.error);
@@ -609,7 +620,8 @@ export default function EventDetailScreen() {
   async function handleDeleteConfirm() {
     const profile = await getUserProfile();
     const pw = await getOrganiserPassword();
-    if (!profile || !pw) return;
+    if (!pw) { setDeleteStep(null); openOrganiserLoginExpired(router); return; }
+    if (!profile) return;
     setDeleteLoading(true);
     const result = await deleteEvent(params.slug, profile.mobile, pw);
     setDeleteLoading(false);
@@ -720,7 +732,8 @@ export default function EventDetailScreen() {
           text: 'Make Admin',
           onPress: async () => {
             const pw = await getOrganiserPassword();
-            if (!pw || !params.organiserPhone) return;
+            if (!pw) { setShowCoadminPicker(false); setShowCoadminPanel(false); openOrganiserLoginExpired(router); return; }
+            if (!params.organiserPhone) return;
             const result = await addCoadmin(params.slug, params.organiserPhone, pw, phone, name);
             if (result.error) {
               showAlert('Error', result.error);
@@ -756,7 +769,8 @@ export default function EventDetailScreen() {
     }
     const displayName = name ?? phone;
     const pw = await getOrganiserPassword();
-    if (!pw || !params.organiserPhone) return;
+    if (!pw) { openOrganiserLoginExpired(router); return; }
+    if (!params.organiserPhone) return;
     // Fetch fresh joined guests to get reliable blocked status
     const freshJoined = await listJoinedGuestsForUser(params.slug, params.organiserPhone);
     const freshJoinedList = freshJoined.guests ?? [];
@@ -818,7 +832,8 @@ export default function EventDetailScreen() {
           style: 'destructive',
           onPress: async () => {
             const pw = await getOrganiserPassword();
-            if (!pw || !params.organiserPhone) return;
+            if (!pw) { openOrganiserLoginExpired(router); return; }
+            if (!params.organiserPhone) return;
             const result = await removeAllowedGuest(params.slug, params.organiserPhone, pw, phone);
             if (result.error) {
               showAlert('Error', result.error);
@@ -842,7 +857,8 @@ export default function EventDetailScreen() {
           style: 'destructive',
           onPress: async () => {
             const pw = await getOrganiserPassword();
-            if (!pw || !params.organiserPhone) return;
+            if (!pw) { setShowCoadminPicker(false); setShowCoadminPanel(false); openOrganiserLoginExpired(router); return; }
+            if (!params.organiserPhone) return;
             const result = await removeCoadmin(params.slug, params.organiserPhone, pw, phone);
             if (result.error) {
               showAlert('Error', result.error);
@@ -1505,7 +1521,8 @@ export default function EventDetailScreen() {
                             style={[styles.removeBtn, { backgroundColor: 'rgba(34,197,94,0.15)', borderColor: 'rgba(34,197,94,0.5)' }]}
                             onPress={async () => {
                               const pw = await getOrganiserPassword();
-                              if (!pw || !params.organiserPhone) return;
+                              if (!pw) { setShowGuestsPanel(false); openOrganiserLoginExpired(router); return; }
+                              if (!params.organiserPhone) return;
                               showAlert(
                                 'Unblock & Add?',
                                 `${contactName || jg.name || jg.mobile} is currently blocked. Adding them will also unblock them.`,
@@ -1656,6 +1673,7 @@ export default function EventDetailScreen() {
                   mode="date"
                   display="inline"
                   minimumDate={new Date()}
+                  maximumDate={pickerFarFuture()}
                   onChange={(_, date) => { if (date) setExtendPickerDate(date); }}
                 />
               </View>

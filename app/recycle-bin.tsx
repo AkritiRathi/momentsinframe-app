@@ -316,6 +316,14 @@ export default function RecycleBinScreen() {
             setBusyKind('delete');
             try {
               const result = await recycleBinDeletePermanently(slug, ids);
+              // ⭐ 2026-12-11 (the user: "Yes"): a long list stopped part-way —
+              // the photos already deleted leave the list (like Restore's).
+              if (result?.partial && Array.isArray(result.deleted) && result.deleted.length > 0) {
+                removeFromList(result.deleted);
+                showAlert('Not all photos were deleted', 'Some photos were deleted before something went wrong. Please try again for the rest.');
+                return;
+              }
+              if (result?.failed) { showAlert('Something went wrong', 'Please try again.'); return; }
               if (result?.error) { showAlert('Error', result.error); return; }
               removeFromList(result?.deleted ?? ids);
               if (viewerIndex === null) setSelectMode(false);

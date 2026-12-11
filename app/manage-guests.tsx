@@ -67,7 +67,9 @@ export default function ManageGuestsScreen() {
   const [unknown, setUnknown] = useState<{ people: number; photos: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [togglingGuest, setTogglingGuest] = useState<string | null>(null);
+  // ⭐ 2026-12-11 (the user: "Yes" — overnight report low item #18): EVERY row
+  // still being blocked / unblocked keeps its spinner (was one row only).
+  const [togglingGuests, setTogglingGuests] = useState<Set<string>>(new Set());
   // REMOVED badge (2026-11-06): shown only while the event is invite-only.
   const [eventClosed, setEventClosed] = useState(false);
   const [contactMap, setContactMap] = useState<Record<string, string>>({});
@@ -138,7 +140,7 @@ export default function ManageGuestsScreen() {
   async function handleToggleBlock(mobile: string, currentlyBlocked: boolean) {
     const phone = params.userMobile || params.adminPhone;
     if (!phone) return;
-    setTogglingGuest(mobile);
+    setTogglingGuests(prev => new Set(prev).add(mobile));
     // 2026-12-05 (fix 1): always clear the spinner, show an error on failure,
     // and flip the row only when the server confirms.
     try {
@@ -152,7 +154,7 @@ export default function ManageGuestsScreen() {
     } catch {
       showAlert('Error', "Couldn't update. Please check your connection and try again.");
     } finally {
-      setTogglingGuest(null);
+      setTogglingGuests(prev => { const next = new Set(prev); next.delete(mobile); return next; });
     }
   }
 
@@ -242,7 +244,7 @@ export default function ManageGuestsScreen() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   {guest.role === 'coadmin' && <Text style={styles.coadminBadge}>Admin</Text>}
                   {guest.role !== 'organiser' && guest.mobile !== params.userMobile && (params.viewerRole === 'organiser' || guest.role === 'user') && (
-                    togglingGuest === guest.mobile ? (
+                    togglingGuests.has(guest.mobile) ? (
                       <ActivityIndicator size="small" color={Colors.accent} />
                     ) : (
                       <TouchableOpacity

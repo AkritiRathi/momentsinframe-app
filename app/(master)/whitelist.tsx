@@ -5,7 +5,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { getOrganiserPassword } from '../../lib/auth';
+import { getOrganiserPassword, openOrganiserLoginExpired } from '../../lib/auth';
 import { getUserProfile } from '../../lib/storage';
 import { listWhitelist, addToWhitelist, removeFromWhitelist, organiserLogin } from '../../lib/api';
 import { Colors } from '../../constants/colors';
@@ -40,10 +40,12 @@ export default function WhitelistScreen() {
     (async () => {
       const profile = await getUserProfile();
       const pw = await getOrganiserPassword();
-      if (!profile?.mobile || profile.mobile !== MASTER_PHONE || !pw) {
+      if (!profile?.mobile || profile.mobile !== MASTER_PHONE) {
         router.back();
         return;
       }
+      // ⭐ 2026-12-11 (the user: "Yes"): a run-out saved password → the one shared step (lib/auth.ts).
+      if (!pw) { openOrganiserLoginExpired(router); return; }
       setOrganiserPhone(profile.mobile);
       setOrganiserPassword(pw);
       await loadList(profile.mobile, pw);

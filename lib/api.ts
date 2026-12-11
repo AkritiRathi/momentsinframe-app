@@ -53,7 +53,7 @@ async function handleUnauthorised(res: Response): Promise<void> {
 async function readAnswer(res: Response, sentPassword?: unknown): Promise<any> {
   const data = await res.json();
   if (res.status === 403 && data?.wrongPassword === true && typeof sentPassword === 'string') {
-    try { await forgetOrganiserPassword(sentPassword); } catch { /* it ends by itself after 24 hours */ }
+    try { await forgetOrganiserPassword(sentPassword); } catch { /* it ends by itself after 72 hours (lib/auth.ts) */ }
   }
   return data;
 }
@@ -372,7 +372,7 @@ export async function processUpload(eventSlug: string, stagingKey: string, origi
 // reviewed (2026-11-30, the Organiser only): the reported photos they chose to
 // delete in the Reported viewer. The answer's `skipped` = reported photos that
 // were left alone, still waiting for the Organiser.
-export async function deletePhotos(slug: string, photoIds: string[], recycle = false, reviewed: string[] = []): Promise<{ success?: boolean; skipped?: string[]; error?: string }> {
+export async function deletePhotos(slug: string, photoIds: string[], recycle = false, reviewed: string[] = []): Promise<{ success?: boolean; skipped?: string[]; error?: string; partial?: boolean; done?: string[]; failed?: boolean }> {
   return del(`/api/native/events/${slug}/photos`, {
     photoIds,
     ...(recycle ? { recycle: true } : {}),
@@ -461,7 +461,7 @@ export async function getRecycleBin(slug: string): Promise<{ photos?: RecycleBin
 export async function recycleBinRestore(slug: string, photoIds: string[]): Promise<{ restored?: string[]; alreadyInEvent?: string[]; error?: string }> {
   return post(`/api/native/events/${slug}/recycle-bin`, { action: 'restore', photoIds }, 60000);
 }
-export async function recycleBinDeletePermanently(slug: string, photoIds: string[]): Promise<{ deleted?: string[]; error?: string }> {
+export async function recycleBinDeletePermanently(slug: string, photoIds: string[]): Promise<{ deleted?: string[]; error?: string; partial?: boolean; failed?: boolean }> {
   return post(`/api/native/events/${slug}/recycle-bin`, { action: 'delete', photoIds }, 60000);
 }
 

@@ -5,7 +5,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { getOrganiserPassword, saveOrganiserSession } from '../../lib/auth';
+import { getOrganiserPassword, saveOrganiserSession, openOrganiserLoginExpired } from '../../lib/auth';
 import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
 import { listEvents, organiserChangePassword, joinEvent } from '../../lib/api';
 import { Colors } from '../../constants/colors';
@@ -94,6 +94,8 @@ export default function DashboardScreen() {
     (async () => {
       const profile = await getUserProfile();
       const pw = await getOrganiserPassword();
+      // ⭐ 2026-12-11 (the user: "Yes"): a run-out saved password → the one shared step (lib/auth.ts).
+      if (profile && !pw) { openOrganiserLoginExpired(router); return; }
       if (profile && pw) {
         setOrganiserPhone(profile.mobile);
         setOrganiserPassword(pw);

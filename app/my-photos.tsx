@@ -128,6 +128,14 @@ export default function MyPhotosScreen() {
   // chunk loop; the controller aborts the chunk in flight at once.
   const cancelSearchRef = useRef(false);
   const searchAbortRef = useRef<AbortController | null>(null);
+  // ⭐ 2026-12-11 (the user: "Yes to both" — overnight report low item #11):
+  // leaving the screen mid-search (Android Back, an iPhone swipe back) stops
+  // the search exactly as Cancel does, so no more face checks are asked for.
+  // ⛔ A hook: it stays up here, above every early return (rule X29).
+  useEffect(() => () => {
+    cancelSearchRef.current = true;
+    searchAbortRef.current?.abort();
+  }, []);
   // B9 (2026-11-04, the user's yes): the search covers scanned photos only;
   // `preparing` = photos not searched yet (still being scanned), shown on the
   // results screen so the guest knows to search again in a few minutes.
@@ -837,8 +845,14 @@ export default function MyPhotosScreen() {
       // (default true). The selfie is a silent step in a flow, not a photo
       // the user is "taking", so the loud system click is wrong here.
       // iOS may still force it in regions where the law requires it.
-      const photo = await cameraRef.current!.takePictureAsync({ quality: 0.9, shutterSound: false });
-      const uri = photo!.uri;
+      // ⭐ 2026-12-11 (the user: "Yes to both" — overnight report low item #12):
+      // the camera not ready, or no picture back → quietly stay on the camera
+      // (the person just taps again); no "Error" box.
+      const camera = cameraRef.current;
+      if (!camera) { setCapturing(false); return; }
+      const photo = await camera.takePictureAsync({ quality: 0.9, shutterSound: false });
+      if (!photo?.uri) { setCapturing(false); return; }
+      const uri = photo.uri;
       // Normalize EXIF rotation first — Image.getSize returns raw file dims on Android
       // which can be landscape even for a portrait selfie, making crop coords wrong.
       const norm = await ImageManipulator.manipulateAsync(uri, [], {
@@ -960,7 +974,10 @@ export default function MyPhotosScreen() {
       // A JS error is caught here and shown. If the app DIES instead, this
       // never runs and the breadcrumb above is the only evidence.
       setCameraReady(false);
-      showAlert('Error', e?.message ?? 'Something went wrong. Please try again.', [{ text: 'OK', onPress: () => setMode('camera') }]);
+      // 2026-12-11 (the user: "Yes to both"): plain words, never the raw
+      // technical text (it still goes to the log for us).
+      console.warn('[my-photos] selfie step failed:', e?.message);
+      showAlert('Something went wrong', 'Please try again.', [{ text: 'OK', onPress: () => setMode('camera') }]);
       setMode('camera');
     }
     setCapturing(false);

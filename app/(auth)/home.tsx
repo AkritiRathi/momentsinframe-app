@@ -63,7 +63,10 @@ export default function HomeScreen() {
         // ⛔ Only a clear "not active" signs out; an answer without it does not.
         if (status.active === false) {
           await clearUserProfile();
-          router.replace('/(auth)/login');
+          // ⭐ 2026-12-11 (the user: "Yes to all" — overnight report low item #7):
+          // straight to sign-in, as the rest of the app does (lib/api.ts) — the old
+          // '/(auth)/login' only redirected back to Home.
+          router.replace('/(auth)/name-entry');
           return;
         }
 

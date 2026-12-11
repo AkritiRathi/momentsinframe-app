@@ -393,10 +393,11 @@ function uiTimerLabel(count: number, op?: string, results?: { status: string }[]
     reportPerf('ev', { kind: 'summary', op, n: count, ok: n('success'), upgraded: n('upgraded'), dups: n('duplicate'), fails: n('failed'), cancelled: n('cancelled'), ms: Math.round(total * 1000), eachMs: count > 0 ? Math.round(total * 1000 / count) : null, firstMs: first !== null ? Math.round(first * 1000) : null, lookupMs: Math.round(_uiTimerLookup * 1000), listMs: Math.round(_uiTimerList * 1000), skipped: preSkipped ?? null });
   }
   _uiTimerStart = 0;
-  return ` · ⏱ ${fmt(total)} for ${count} photo${count === 1 ? '' : 's'}`
-    + (count > 0 ? ` (${(total / count).toFixed(1)} s each)` : '')
-    + (first !== null ? ` · 1st photo started after ${fmt(first)}` : '')
-    + (_uiTimerLookup || _uiTimerList ? ` (photo lookup ${_uiTimerLookup.toFixed(1)} s · event list ${_uiTimerList.toFixed(1)} s)` : '');
+  // ⭐ 2026-12-11 (the user: "The only timings shown on screen today are after an
+  // upload - remove it" -> "Now"): nothing is shown on screen any more — the same
+  // numbers still go to the log in the RUN_SUMMARY line above.
+  void fmt;
+  return '';
 }
 let _bgDeselectedIds: Set<string> = new Set();
 // ⛔ THESE TWO MUST MATCH WHAT THE REVIEW SCREEN USED.

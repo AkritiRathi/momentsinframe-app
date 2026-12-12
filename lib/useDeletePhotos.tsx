@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { View, ActivityIndicator, BackHandler, StyleSheet } from 'react-native';
 import { askAndDeletePhotos, DeleteRequest } from './deletePrompt';
 import { getReportMarks } from './api';
+import { tripLine } from './tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import { notDeletedText } from './reports';
 import { Colors } from '../constants/colors';
 
@@ -41,6 +42,7 @@ export function useDeletePhotos(opts: {
 
   async function deletePhotos(request: Omit<DeleteRequest, 'slug' | 'showAlert' | 'afterAnswer'>) {
     const full: DeleteRequest = { ...request, slug, showAlert, afterAnswer: reloadMarks };
+    tripLine({ kind: 'button', op: 'delete', n: { n: request.photoIds.length } }); // ⏱ TRIP LOG (every screen's delete comes here)
     if (!isOrganiser) { askAndDeletePhotos(full); return; }
     if (checkingRef.current || full.photoIds.length === 0) return;
 

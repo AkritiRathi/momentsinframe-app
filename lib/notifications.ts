@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import { tripLine } from './tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -29,6 +30,7 @@ export async function setupNotifications(): Promise<boolean> {
 }
 
 export async function showUploadCompleteNotification(summary: string): Promise<void> {
+  tripLine({ kind: 'notice', op: 'upload-complete' }); // ⏱ TRIP LOG: the phone notice was shown (never its text)
   try {
     await Notifications.scheduleNotificationAsync({
       content: {
@@ -42,6 +44,7 @@ export async function showUploadCompleteNotification(summary: string): Promise<v
 }
 
 export async function showDownloadCompleteNotification(message: string): Promise<void> {
+  tripLine({ kind: 'notice', op: 'download-complete' }); // ⏱ TRIP LOG: the phone notice was shown (never its text)
   try {
     await Notifications.scheduleNotificationAsync({
       content: {

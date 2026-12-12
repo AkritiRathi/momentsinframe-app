@@ -8,6 +8,19 @@ import { Colors } from '../constants/colors';
 import * as SplashScreen from 'expo-splash-screen';
 import { getUserProfile } from '../lib/storage';
 import * as Updates from 'expo-updates';
+import { tripScreen, tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
+import { perfView } from '../lib/perf'; // ⏱ TRIP LOG fix 3 — remove after the trip
+
+// ⏱ 2026-12-12 THE TRIP LOG — how long the app takes to OPEN (the user: "On
+// samsung - it takes a long time to open the app on mobile data", then "1. Yes"):
+// counted from when the app's own code starts (the phone's loading before that
+// cannot be measured here). Timing only — the update check and the blocking
+// update screen work exactly as before.
+const tripAppStart = Date.now();
+let tripFirstScreenSent = false;
+// Fix 3 (2026-12-12, the user: "I agree with all"): the photo screens' short
+// names for the viewing timer (lib/perf.ts), given each time the screen is shown.
+const TRIP_PERF_TAGS: Record<string, string> = { event: 'ev', 'guest-uploads': 'gu', 'my-photos': 'fmp', 'recycle-bin': 'bin', 'reported-photos': 'rep' };
 
 // Keep native splash visible until we finish the update check
 SplashScreen.preventAutoHideAsync();
@@ -30,14 +43,17 @@ export default function RootLayout() {
         SplashScreen.hideAsync();
         return;
       }
+      const tripCheckT0 = Date.now(); // ⏱ TRIP LOG
       try {
         const check = await Updates.checkForUpdateAsync();
+        tripLine({ kind: 'app-open', op: 'update-check', code: check.isAvailable ? 'available' : 'none', n: { ms: Date.now() - tripCheckT0, sinceStart: Date.now() - tripAppStart } }); // ⏱ TRIP LOG
         if (check.isAvailable) {
           setUpdateStage('available');
         } else {
           setUpdateStage('ready');
         }
       } catch {
+        tripLine({ kind: 'app-open', op: 'update-check', code: 'failed', n: { ms: Date.now() - tripCheckT0, sinceStart: Date.now() - tripAppStart }, fail: true }); // ⏱ TRIP LOG
         // If check fails (e.g. no network), let the app proceed
         setUpdateStage('ready');
       }
@@ -104,6 +120,21 @@ export default function RootLayout() {
       }
     })();
   }, [mounted, hasProfile, segments, updateStage]);
+
+  // ⏱ 2026-12-12 THE TRIP LOG: every screen opened, by its route NAMES only
+  // (e.g. "(auth)/home", "event") — never what is on it. Watching only. Placed
+  // above the early return below (hook order).
+  const tripScreenName = segments.join('/');
+  useEffect(() => {
+    if (!tripScreenName) return;
+    tripScreen(tripScreenName);
+    try { const tag = TRIP_PERF_TAGS[tripScreenName]; if (tag) perfView.open(tag); } catch { /* never fail */ }
+    // The first screen after the app opened: the whole opening time.
+    if (!tripFirstScreenSent) {
+      tripFirstScreenSent = true;
+      tripLine({ kind: 'app-open', op: 'first-screen', scr: tripScreenName, n: { ms: Date.now() - tripAppStart } });
+    }
+  }, [tripScreenName]);
 
   if (updateStage === 'checking' || updateStage === 'available') {
     return (

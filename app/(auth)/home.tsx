@@ -17,6 +17,18 @@ import { PRIVACY_URL, TERMS_URL } from '../../constants/config';
 import { checkWhitelist, checkUserStatus, deleteAccount, organiserLogin, logoutUser, getOrganiserEventCount, getMyName } from '../../lib/api';
 import { NavRow, ExpandRow, SubRow } from '../../components/SettingsRows';
 import YourDetailsPage from '../../components/YourDetailsPage';
+import { tripLine, pauseTripLog, resumeTripLog, clearTripLog } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
+import { Image as ExpoImage } from 'expo-image';
+
+// ⭐ 2026-12-12 ([thumb-cache-name], the user: "on logout and Delete account
+// only" → "Yes for all"): empty the app's photo store (small + full-screen
+// copies) when the person logs out or deletes the account, so no event photos
+// stay behind on a phone that is handed over. A failure is ignored — Log out
+// and Delete Account always finish. The automatic sign-outs do NOT call this.
+async function clearPhotoStore(): Promise<void> {
+  try { await ExpoImage.clearMemoryCache(); } catch { /* never stops the sign-out */ }
+  try { await ExpoImage.clearDiskCache(); } catch { /* never stops the sign-out */ }
+}
 
 // F-b (2026-12-11): the last "is this number an Organiser?" answer seen on this phone.
 const LAST_WHITELIST_KEY = 'last_whitelist_answer';
@@ -168,6 +180,7 @@ export default function HomeScreen() {
       const finishLocalLogout = async () => {
         await clearUserProfile();
         await AsyncStorage.clear();
+        await clearPhotoStore();
         router.replace('/(auth)/name-entry');
       };
       showAlert(
@@ -237,18 +250,24 @@ export default function HomeScreen() {
             // (2026-11-02). It ignored the answer, so a refused or failed
             // delete still cleared the phone as if the account were gone.
             let result: { success?: boolean; error?: string } | undefined;
+            tripLine({ kind: 'button', op: 'delete-account' }); // ⏱ TRIP LOG
+            pauseTripLog(); // ⏱ TRIP LOG: no send while the account is being deleted
             try {
               result = await deleteAccount(p.mobile);
             } catch {
+              resumeTripLog(); // ⏱ TRIP LOG: the account still exists
               showAlert('Something went wrong', 'Your account was not deleted. Please try again.');
               return;
             }
             if (!result?.success) {
+              resumeTripLog(); // ⏱ TRIP LOG: the account still exists
               showAlert('Account not deleted', result?.error ?? 'Please try again.');
               return;
             }
+            await clearTripLog(); // ⏱ TRIP LOG: the account is gone — empty the phone's lines too
             await clearUserProfile();
             await AsyncStorage.clear();
+            await clearPhotoStore();
             router.replace('/(auth)/name-entry');
           },
         },

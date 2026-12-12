@@ -1,6 +1,113 @@
 import { useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, BackHandler } from 'react-native';
 import { Colors } from '../constants/colors';
+import { tripLine } from './tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
+
+// ⏱ 2026-12-12 THE TRIP LOG: every pop-up shown and the button tapped — the
+// heading ONLY when it is one of these fixed headings (anything else, e.g. a
+// heading with a name or a number in it, is "other"), the button only by its
+// place and style. Never the message. Recording can never stop a button from
+// closing the pop-up and doing its job.
+const KNOWN_HEADINGS = new Set([
+  "Access removed",
+  "Account not deleted",
+  "Add Guest",
+  "Already added",
+  "Already in event",
+  "Already in list",
+  "Already in the event",
+  "Already uploaded",
+  "Camera access needed",
+  "Cancel upload?",
+  "Cannot Delete Account",
+  "Cannot Log Out",
+  "Cannot restore",
+  "Code expired",
+  "Copied!",
+  "Could not join",
+  "Could not log out other devices",
+  "Couldn't check your events",
+  "Couldn't connect",
+  "Couldn't send the request",
+  "Delete Account",
+  "Delete permanently?",
+  "Done",
+  "Download cancelled",
+  "Download complete",
+  "Download failed",
+  "Download link on its way",
+  "Download photo",
+  "Downloaded",
+  "Enter your password",
+  "Error",
+  "Event expired",
+  "Find My Photos",
+  "Guest is blocked",
+  "How would you like to download?",
+  "How would you like your ZIP?",
+  "Incorrect code",
+  "Incorrect password",
+  "Invalid QR code",
+  "Invalid code",
+  "Invalid number",
+  "Log out?",
+  "Missing date",
+  "Missing details",
+  "Missing name",
+  "Name not changed",
+  "No QR code found",
+  "No contacts",
+  "No photos found",
+  "Not all photos were deleted",
+  "Not all photos were moved",
+  "Not allowed",
+  "Not uploaded",
+  "Organiser",
+  "Password too short",
+  "Passwords do not match",
+  "Permission Required",
+  "Please agree to continue",
+  "Save as a ZIP file?",
+  "Search stopped part-way",
+  "Sending…",
+  "Sent",
+  "Session expired",
+  "Setup failed",
+  "Share failed",
+  "Some photos could not be checked",
+  "Something went wrong",
+  "Start upload?",
+  "Turn off Invite only?",
+  "Turn on Invite only?",
+  "Unblock & Add?",
+  "Up to date",
+  "Update available",
+  "Updates disabled",
+  "Upload by date",
+  "Upload cancelled",
+  "Upload complete",
+  "Upload failed",
+  "Upload in progress",
+  "Upload photos",
+  "Upload stopped",
+]);
+// Headings with a number or a name in them: saved by their kind only, never the
+// number or the name (2026-12-12, fix 1 — the user: "Yes").
+const HEADING_PATTERNS: [RegExp, string][] = [
+  [/^\d+-photo limit reached$/, 'photo-limit-reached'],
+  [/^Download \d+ photos?$/, 'download-photos'],
+  [/^Save \d+ photos one by one\?$/, 'save-one-by-one'],
+  [/^Save as \d+ ZIP files\?$/, 'save-as-zip-files'],
+  [/^Make .+ an Admin\?$/, 'make-admin'],
+  [/^Remove .+\?$/, 'remove-person'],
+];
+function headingCode(title: string): string {
+  try {
+    if (KNOWN_HEADINGS.has(title)) return title.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') || 'other';
+    for (const [re, code] of HEADING_PATTERNS) if (re.test(title)) return code;
+    return 'other';
+  } catch { return 'other'; }
+}
 
 type AlertButton = {
   text: string;
@@ -42,6 +149,7 @@ export function useAlert() {
   // question (lib/zipChoice.ts). Every other pop-up passes nothing and is
   // drawn exactly as before.
   function showAlert(title: string, message?: string, buttons: AlertButton[] = [{ text: 'OK' }], detail?: string, rowButtons?: boolean, justify?: boolean, backCloses?: boolean, tip?: string) {
+    try { tripLine({ kind: 'popup', op: 'shown', code: headingCode(title), n: { buttons: buttons.length } }); } catch { /* never fail */ } // ⏱ TRIP LOG
     setConfig({ title, message, detail, buttons, rowButtons, justify, backCloses, tip });
   }
 
@@ -67,7 +175,10 @@ export function useAlert() {
           btn.style === 'destructive' && alertStyles.btnDestructive,
           btn.style === 'cancel' && alertStyles.btnCancel,
         ]}
-        onPress={() => { setConfig(null); btn.onPress?.(); }}
+        onPress={() => {
+          try { tripLine({ kind: 'popup', op: 'tap-' + (btn.style ?? 'default'), code: headingCode(config.title), n: { i: globalIdx } }); } catch { /* never fail */ } // ⏱ TRIP LOG
+          setConfig(null); btn.onPress?.();
+        }}
       >
         <Text style={[
           alertStyles.btnText,

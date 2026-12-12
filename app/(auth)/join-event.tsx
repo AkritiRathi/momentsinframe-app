@@ -17,6 +17,7 @@ import { getOrganiserPassword } from '../../lib/auth';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
+import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 function isExpired(expiresAt: string): boolean {
   return new Date(expiresAt) < new Date();
@@ -114,6 +115,7 @@ export default function JoinEventScreen() {
   }
 
   async function handleRetryRefresh() {
+    tripLine({ kind: 'button', op: 'retry-refresh', scr: '(auth)/join-event' }); // ⏱ TRIP LOG
     if (retryingRefresh) return;
     setRetryingRefresh(true);
     const ok = await refreshFromServer();
@@ -141,6 +143,7 @@ export default function JoinEventScreen() {
   }
 
   async function attemptJoin(joinCode: string) {
+    tripLine({ kind: 'button', op: 'join', scr: '(auth)/join-event' }); // ⏱ TRIP LOG
     if (joinCode.length !== 6) {
       showAlert('Invalid code', 'Please enter a 6-digit event code.');
       return;
@@ -225,6 +228,7 @@ export default function JoinEventScreen() {
   }
 
   async function handleRejoin(entry: JoinedEventEntry) {
+    tripLine({ kind: 'button', op: 'open-your-event', scr: '(auth)/join-event' }); // ⏱ TRIP LOG
     setRejoining(entry.slug);
     // ⭐ 2026-11-07 (the user's "Yes for both"): opening an event from
     // "Your events" also makes it the LAST event, so the Event Code box
@@ -361,6 +365,7 @@ export default function JoinEventScreen() {
   }
 
   async function handleOpenEvents() {
+    tripLine({ kind: 'button', op: 'your-events', scr: '(auth)/join-event' }); // ⏱ TRIP LOG
     if (visibleEvents.length === 0) return;
     setCheckingEvents(true);
     const profile = await getUserProfile();
@@ -384,6 +389,7 @@ export default function JoinEventScreen() {
   }
 
   async function openScanner() {
+    tripLine({ kind: 'button', op: 'qr-open', scr: '(auth)/join-event' }); // ⏱ TRIP LOG
     if (!cameraPermission?.granted) {
       const result = await requestCameraPermission();
       if (!result.granted) {
@@ -397,6 +403,7 @@ export default function JoinEventScreen() {
 
   function handleBarCodeScanned({ data }: { data: string }) {
     if (scanned) return;
+    tripLine({ kind: 'button', op: 'qr-scanned', scr: '(auth)/join-event', code: /^\d{6}$/.test(data.trim()) ? 'code' : 'not-a-code' }); // ⏱ TRIP LOG (never the code)
     const trimmed = data.trim();
     if (/^\d{6}$/.test(trimmed)) {
       setScanned(true);
@@ -409,6 +416,7 @@ export default function JoinEventScreen() {
   }
 
   async function scanFromGallery() {
+    tripLine({ kind: 'button', op: 'qr-gallery', scr: '(auth)/join-event' }); // ⏱ TRIP LOG
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false });
     if (result.canceled || !result.assets?.[0]?.uri) return;
     try {

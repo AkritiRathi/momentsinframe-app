@@ -11,6 +11,7 @@ import { listEvents, organiserChangePassword, joinEvent } from '../../lib/api';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
+import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 type Event = {
   id: string;
@@ -113,6 +114,7 @@ export default function DashboardScreen() {
   }, []);
 
   const onRefresh = async () => {
+    tripLine({ kind: 'button', op: 'pull-refresh', scr: '(master)/dashboard' }); // ⏱ TRIP LOG
     setRefreshing(true);
     await load();
     setRefreshing(false);

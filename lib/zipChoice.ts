@@ -1,4 +1,5 @@
 import { getMyEmail, requestZipEmail } from './api';
+import { tripLine } from './tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 // ⭐ THE ZIP CHOICE — ONE PIECE FOR ALL THREE SCREENS (2026-12-06, the user's
 // Point 3 — memory project_email_download_link.md). Event, Guest Uploads and
@@ -64,6 +65,7 @@ export async function chooseZip(o: {
   onEmailed?: () => void;
 }): Promise<void> {
   const { ids, slug, showAlert, saveOnPhone } = o;
+  tripLine({ kind: 'button', op: 'zip-choice', n: { n: ids.length } }); // ⏱ TRIP LOG (every screen's ZIP comes here)
   const zipCount = Math.ceil(ids.length / 50);
   // '' = none, undefined = could not read (or no answer in 4 seconds — B4).
   const email = await getMyEmail(4000);

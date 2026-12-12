@@ -22,6 +22,8 @@ import PhotoLightbox, { type LightboxBusy } from '../components/PhotoLightbox';
 import { useAlert } from '../lib/useAlert';
 import { getRecycleBin, recycleBinRestore, recycleBinDeletePermanently, RecycleBinPhoto } from '../lib/api';
 import { markGalleryRestored } from '../lib/galleryRefresh';
+import { perfView } from '../lib/perf'; // ⏱ TRIP LOG fix 4 (2026-12-12) — remove after the trip
+import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 // ⭐ THE RECYCLE BIN (2026-10-30, the user's yes; every rule decided
 // 2026-10-27 — memory project_recently_deleted).
@@ -270,6 +272,7 @@ export default function RecycleBinScreen() {
   };
 
   async function restore(ids: string[]) {
+    tripLine({ kind: 'button', op: 'restore', scr: 'recycle-bin', n: { n: ids.length } }); // ⏱ TRIP LOG
     if (ids.length === 0) return;
     if (!canRestore) {
       showAlert('Cannot restore', 'This event has expired. Only the Organiser can restore photos.');
@@ -305,6 +308,7 @@ export default function RecycleBinScreen() {
   }
 
   function deletePermanently(ids: string[]) {
+    tripLine({ kind: 'button', op: 'delete-permanently', scr: 'recycle-bin', n: { n: ids.length } }); // ⏱ TRIP LOG
     if (ids.length === 0) return;
     showAlert(
       'Delete permanently?',
@@ -469,6 +473,7 @@ export default function RecycleBinScreen() {
               const mine = isMine(item);
               return (
                 <PhotoTile
+                  timed /* ⏱ TRIP LOG fix 4: viewing times */
                   photoId={item.id}
                   index={index}
                   thumbUrl={item.thumbUrl ?? item.displayUrl}
@@ -543,6 +548,7 @@ export default function RecycleBinScreen() {
           (decided 2026-11-01). Alerts drawn inside it so they are not hidden. */}
       <PhotoLightbox
         visible={viewerIndex !== null}
+        onLoadingChange={l => perfView.fullLoading(l)} /* ⏱ TRIP LOG fix 4 */
         onClose={() => setViewerIndex(null)}
         items={photos}
         index={viewerIndex ?? 0}

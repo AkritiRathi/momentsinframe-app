@@ -5,6 +5,28 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getSessionToken, saveSessionToken, clearUserProfile } from './storage';
 import { forgetOrganiserPassword } from './auth';
 import type { EventRole, ReportMarks, ReportStatus } from './reports';
+import { tripLine, routePattern, uploadCode, TRIP_PATH, wentToBackgroundSince } from './tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
+
+// ⏱ 2026-12-12 THE TRIP LOG: each server call's result — its address PATTERN,
+// method, answer and time — WATCHING ONLY: the request, its answer, its errors
+// and its timing are exactly as before (the line is recorded beside them).
+// No answer: 'cancelled' = the person's own Cancel (the caller's signal),
+// 'timeout' = our time limit ran out, 'network' = no connection / other.
+function tripCall(path: string, method: string, t0: number, status: number | null, error?: unknown, cancelledByPerson?: boolean): void {
+  try {
+    if (path.startsWith(TRIP_PATH)) return;
+    const aborted = (error as { name?: string } | undefined)?.name === 'AbortError';
+    let code = status !== null ? String(status) : aborted ? (cancelledByPerson ? 'cancelled' : 'timeout') : 'network';
+    let fail = status === null ? code !== 'cancelled' : status >= 500 || status === 401;
+    // Fix 6 (2026-12-12): no answer AND the app went to the background meanwhile
+    // (the phone was locked / another app opened) — marked "-bg", not a failure.
+    if (status === null && wentToBackgroundSince(t0)) { code += '-bg'; fail = false; }
+    tripLine({ kind: 'call', op: method, scr: routePattern(path), code, n: { ms: Date.now() - t0 }, fail });
+  } catch { /* never fail */ }
+}
+
+// The short screen tags lib/perf.ts uses → the app's screen names.
+const TRIP_SCREENS: Record<string, string> = { ev: 'event', gu: 'guest-uploads', fmp: 'my-photos', bin: 'recycle-bin', rep: 'reported-photos' };
 
 // Every request carries the login token issued at OTP verification, so the
 // server can read the caller's number from the token instead of trusting the
@@ -80,12 +102,17 @@ async function post(path: string, body: object, ms = 15000, external?: AbortSign
     else external.addEventListener('abort', relay);
   }
   try {
-    const res = await fetch(`${API_BASE_URL}${path}`, {
-      method: 'POST',
-      headers: await authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-      signal,
-    });
+    const tripT0 = Date.now(); // ⏱ TRIP LOG
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE_URL}${path}`, {
+        method: 'POST',
+        headers: await authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (e) { tripCall(path, 'POST', tripT0, null, e, !!external?.aborted); throw e; }
+    tripCall(path, 'POST', tripT0, res.status);
     await handleUnauthorised(res);
     return await readAnswer(res, (body as { organiserPassword?: unknown }).organiserPassword);
   } finally {
@@ -99,7 +126,12 @@ async function post(path: string, body: object, ms = 15000, external?: AbortSign
 async function get(path: string, headers: Record<string, string> = {}, ms = 15000) {
   const { signal, clear } = makeTimeout(ms);
   try {
-    const res = await fetch(`${API_BASE_URL}${path}`, { headers: await authHeaders(headers), signal });
+    const tripT0 = Date.now(); // ⏱ TRIP LOG
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE_URL}${path}`, { headers: await authHeaders(headers), signal });
+    } catch (e) { tripCall(path, 'GET', tripT0, null, e); throw e; }
+    tripCall(path, 'GET', tripT0, res.status);
     await handleUnauthorised(res);
     return await readAnswer(res, headers['x-organiser-password']);
   } finally {
@@ -112,7 +144,12 @@ async function get(path: string, headers: Record<string, string> = {}, ms = 1500
 async function getWithStatus(path: string): Promise<{ status: number; data: any }> {
   const { signal, clear } = makeTimeout(15000);
   try {
-    const res = await fetch(`${API_BASE_URL}${path}`, { headers: await authHeaders(), signal });
+    const tripT0 = Date.now(); // ⏱ TRIP LOG
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE_URL}${path}`, { headers: await authHeaders(), signal });
+    } catch (e) { tripCall(path, 'GET', tripT0, null, e); throw e; }
+    tripCall(path, 'GET', tripT0, res.status);
     await handleUnauthorised(res);
     return { status: res.status, data: await res.json() };
   } catch {
@@ -123,11 +160,16 @@ async function getWithStatus(path: string): Promise<{ status: number; data: any 
 }
 
 async function del(path: string, body: object) {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    method: 'DELETE',
-    headers: await authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(body),
-  });
+  const tripT0 = Date.now(); // ⏱ TRIP LOG
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      method: 'DELETE',
+      headers: await authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body),
+    });
+  } catch (e) { tripCall(path, 'DELETE', tripT0, null, e); throw e; }
+  tripCall(path, 'DELETE', tripT0, res.status);
   await handleUnauthorised(res);
   return readAnswer(res, (body as { organiserPassword?: unknown }).organiserPassword);
 }
@@ -332,7 +374,20 @@ export async function getPhotoUrls(slug: string, ids: string[], adminPhone?: str
 // forget — never awaited by the upload, any failure is ignored. Remove once
 // the upload slowdown is understood.
 export function reportUploadTiming(line: Record<string, string | number | null>): void {
-  post('/api/upload-timing', line, 10000).catch(() => {});
+  // ⏱ 2026-12-12 THE TRIP LOG (the user's principle: the protected upload code
+  // that calls this is unchanged and still gets nothing back): the line now
+  // goes into the trip-log queue (lib/tripLog.ts), kept on the phone until the
+  // server confirms it, instead of one send lost without a connection.
+  // ⛔ The iPhone failure text (err) is reduced to a short code here — never sent.
+  try {
+    const n: Record<string, number> = {};
+    for (const [k, v] of Object.entries(line)) if (typeof v === 'number') n[k] = v;
+    const src = typeof line.src === 'string' ? line.src : '';
+    const isUpload = typeof line.kind !== 'string' || line.kind === 'upload';
+    tripLine(isUpload
+      ? { kind: 'upload', op: 'photo-' + (src.split('-')[1] ?? ''), code: uploadCode(line.status, line.err), n, fail: line.status === 'failed' }
+      : { kind: line.kind as string, op: typeof line.op === 'string' ? line.op : null, scr: (() => { const s = src.split('-').slice(1).join('-'); return TRIP_SCREENS[s] ?? (s || null); })(), n, fail: typeof line.fails === 'number' && line.fails > 0 });
+  } catch { /* never fail */ }
 }
 
 export async function getUploadUrl(eventSlug: string, filename: string, contentType: string, uploaderMobile?: string) {

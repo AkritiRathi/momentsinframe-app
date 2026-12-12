@@ -78,6 +78,7 @@ import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { consumeGalleryRestored, photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
+import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 // The grid size: the ONE shared place since 2026-12-09 (lib/photoGrid.ts) — the same numbers this screen always used.
@@ -1157,6 +1158,7 @@ export default function EventScreen() {
   });
   // Every page it can be opened from closes first, so nothing covers the new one.
   function openReportedPhotos(photoId?: string | null) {
+    tripLine({ kind: 'button', op: 'reported-photos', scr: 'event' }); // ⏱ TRIP LOG
     // 2026-12-04 (the user: "Yes to all"): Reported Photos is opened FIRST and the
     // full-screen photo closed after, so its fade shows the logo screen there,
     // not this screen for a moment.
@@ -1849,6 +1851,7 @@ export default function EventScreen() {
     setShowScrollTop(false);
   }
   async function cancelSelectMode() {
+    tripLine({ kind: 'button', op: 'select-cancel', scr: 'event' }); // ⏱ TRIP LOG
     const shown = shownIds();
     if (deleteMode) freshListAtTop(); // leaving delete mode: a fresh list at the top
     exitSelectMode(true, true);
@@ -2561,6 +2564,7 @@ export default function EventScreen() {
   }
 
   async function handleDateUpload() {
+    tripLine({ kind: 'button', op: 'upload-by-date', scr: 'event' }); // ⏱ TRIP LOG
     if (bgUploading) {
       showAlert('Upload in progress', 'A background upload is already running. Please wait for it to complete.');
       return;
@@ -2663,6 +2667,7 @@ export default function EventScreen() {
   }
 
   function showUploadOptions() {
+    tripLine({ kind: 'button', op: 'upload-open', scr: 'event' }); // ⏱ TRIP LOG
     showAlert('Upload photos', 'Choose a source', [
       { text: 'Choose from library', onPress: () => handleUpload('gallery') },
       { text: 'Upload by date', onPress: () => handleDateUpload() },
@@ -2676,6 +2681,7 @@ export default function EventScreen() {
   // Organiser the Reported viewer first (2026-11-30). What happens AFTER the
   // delete stays here.
   async function handleDeletePhoto(id: string) {
+    tripLine({ kind: 'button', op: 'delete-one', scr: 'event' }); // ⏱ TRIP LOG
     deletePhotos({
       photoIds: [id],
       setBusy: setDeletingPhoto,
@@ -2696,6 +2702,7 @@ export default function EventScreen() {
   }
 
   async function handleBulkDelete() {
+    tripLine({ kind: 'button', op: 'delete-selected', scr: 'event', n: { n: selected.size } }); // ⏱ TRIP LOG
     deletePhotos({
       photoIds: Array.from(selected),
       setBusy: setDeletingBulk,
@@ -2732,6 +2739,7 @@ export default function EventScreen() {
   // the Event screen, Guest Uploads and Find My Photos ([universal-zip]).
 
   async function handleDownloadPhoto(id: string) {
+    tripLine({ kind: 'button', op: 'download-one', scr: 'event' }); // ⏱ TRIP LOG
     // ⭐ One save step for every screen (lib/photoSave.ts, 2026-11-08) — the
     // iPhone / Android chain moved there unchanged. Name from the server.
     const photo = [...photos, ...otherPhotos].find(p => p.id === id);
@@ -2760,6 +2768,7 @@ export default function EventScreen() {
   }
 
   async function handleSharePhoto(id: string) {
+    tripLine({ kind: 'button', op: 'share-one', scr: 'event' }); // ⏱ TRIP LOG
     // ⭐ One share step (lib/photoSave.ts, 2026-11-08): always the date-stamped
     // file — this screen used to share the plain stored file.
     const photo = [...photos, ...otherPhotos].find(p => p.id === id);
@@ -2882,6 +2891,7 @@ export default function EventScreen() {
   }
 
   async function handleBulkDownload() {
+    tripLine({ kind: 'button', op: 'download-selected', scr: 'event', n: { n: selected.size } }); // ⏱ TRIP LOG
     const ids = Array.from(selected);
     if (ids.length === 0) return;
 
@@ -3214,6 +3224,22 @@ export default function EventScreen() {
     listDataRef.current = listData;
     updateSectionPositions();
   }, [listData]);
+
+  // ⏱ 2026-12-12 THE TRIP LOG — what the person opens on this screen, recorded
+  // by WATCHING the screen's own state (nothing in the upload, download,
+  // delete, full-screen or drag-select code is changed). Above the early
+  // return at the end (hook order).
+  const tripOn = (op: string, on: boolean) => { if (on) tripLine({ kind: 'button', op, scr: 'event' }); };
+  useEffect(() => { tripOn('select-mode', selectMode); }, [selectMode]);
+  useEffect(() => { tripOn('delete-mode', deleteMode); }, [deleteMode]);
+  useEffect(() => { tripOn('my-uploads', myUploadsFilter); }, [myUploadsFilter]);
+  useEffect(() => { tripOn('menu', menuVisible); }, [menuVisible]);
+  useEffect(() => { tripOn('my-settings', mySettingsVisible); }, [mySettingsVisible]);
+  useEffect(() => { tripOn('bell', notificationsVisible); }, [notificationsVisible]);
+  useEffect(() => { tripOn('full-screen', lightboxVisible); }, [lightboxVisible]);
+  useEffect(() => { tripOn('viewer-duplicates', duplicateViewerVisible); }, [duplicateViewerVisible]);
+  useEffect(() => { tripOn('viewer-failed', failedViewerVisible); }, [failedViewerVisible]);
+  useEffect(() => { tripOn('viewer-skipped', skippedViewerVisible); }, [skippedViewerVisible]);
 
   // ⭐ The shared photo-screen button row (components/PhotoActionRow.tsx,
   // 2026-11-10) — the same on Guest Uploads and Find My Photos. Drawn in the
@@ -3867,6 +3893,7 @@ export default function EventScreen() {
               <TouchableOpacity
                 style={styles.failedRetryBtn}
                 onPress={() => {
+                  tripLine({ kind: 'button', op: 'upload-retry', scr: 'event' }); // ⏱ TRIP LOG
                   setFailedViewerVisible(false);
                   handleUpload('gallery', failedAssetsRef.current, failedRefusedRef.current, failedNotifIdRef.current);
                 }}
@@ -3946,6 +3973,7 @@ export default function EventScreen() {
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={async () => {
+                  tripLine({ kind: 'button', op: 'pull-refresh', scr: 'event' }); // ⏱ TRIP LOG
                   exitSelectMode(true);
                   setRefreshing(true);
                   setNewlyUploadedIds(new Set());
@@ -4074,6 +4102,7 @@ export default function EventScreen() {
               <SubRow key={mode} label={mode === 'asc' ? 'Oldest first' : 'Newest first'}
                 mark={sortOrder === mode ? 'tick' : 'none'}
                 onPress={() => {
+                  tripLine({ kind: 'button', op: 'sort-' + mode, scr: 'event' }); // ⏱ TRIP LOG (the tap itself, not the order restored on open)
                   setSortOrder(mode);
                   SecureStore.setItemAsync('gallery_sort_order', mode);
                 }} />
@@ -4502,6 +4531,7 @@ export default function EventScreen() {
                               showAlert('Upload in progress', 'A background upload is already running. Please wait for it to complete.');
                               return;
                             }
+                            tripLine({ kind: 'button', op: 'upload-retry-date', scr: 'event' }); // ⏱ TRIP LOG
                             startDateUpload(new Date(item.uploadDate!), undefined, undefined, item);
                           }}
                         >

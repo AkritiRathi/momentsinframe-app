@@ -19,6 +19,7 @@ import {
 } from '../lib/api';
 import { oneNoteForAll, reportedByText, reportedPhotosIntro, REPORT_TEXT, STATUS_TEXT, STATUS_SHORT } from '../lib/reports';
 import { notePhotoRemoved } from '../lib/galleryRefresh';
+import { perfView } from '../lib/perf'; // ⏱ TRIP LOG fix 4 (2026-12-12) — remove after the trip
 
 // ⭐ REPORTED PHOTOS (2026-11-30, the user's yes; memory project_report_a_photo).
 // The Organiser: every reported photo, waiting ones first, with Remove / Keep.
@@ -520,6 +521,7 @@ export default function ReportedPhotosScreen() {
 
       <PhotoLightbox
         visible={viewerOpen}
+        onLoadingChange={l => perfView.fullLoading(l)} /* ⏱ TRIP LOG fix 4 */
         onClose={closeViewer}
         onShow={() => { onScreenRef.current = true; }}
         items={allItems}

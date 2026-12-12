@@ -52,6 +52,7 @@ import GalleryCountLine from '../components/GalleryCountLine';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { readPhotoOrder, inPhotoOrder, orderWords, type PhotoOrder } from '../lib/photoOrder';
+import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -671,6 +672,7 @@ export default function MyPhotosScreen() {
   useEffect(() => { if (!downloadMode) autoScrollRef.current?.stop(); }, [downloadMode]);
 
   async function handleLightboxDownload() {
+    tripLine({ kind: 'button', op: 'download-one', scr: 'my-photos' }); // ⏱ TRIP LOG
     const id = allIds[lightboxIndex];
     if (!id) return;
     showAlert('Download photo', 'Save this photo to your Downloads folder?', [
@@ -702,6 +704,7 @@ export default function MyPhotosScreen() {
   }
 
   async function handleLightboxShare() {
+    tripLine({ kind: 'button', op: 'share-one', scr: 'my-photos' }); // ⏱ TRIP LOG
     const id = allIds[lightboxIndex];
     if (!id) return;
     setActionLoading(true);
@@ -832,12 +835,14 @@ export default function MyPhotosScreen() {
   // Agree (first time) and Search again: open the camera, asking for camera
   // access first if needed.
   async function openCamera() {
+    tripLine({ kind: 'button', op: 'fmp-camera', scr: 'my-photos' }); // ⏱ TRIP LOG
     if (!permission?.granted) await requestPermission();
     setCameraReady(false);
     setMode('camera');
   }
 
   async function handleTakeSelfie() {
+    tripLine({ kind: 'button', op: 'fmp-selfie', scr: 'my-photos' }); // ⏱ TRIP LOG
     if (capturing) return;
     setCapturing(true);
     try {
@@ -984,6 +989,7 @@ export default function MyPhotosScreen() {
   }
 
   async function handleDownload() {
+    tripLine({ kind: 'button', op: 'download-selected', scr: 'my-photos' }); // ⏱ TRIP LOG
     const ids = [...selected];
     if (ids.length === 0) return;
     // ⭐ Always a choice (2026-11-07) — same as the Event screen. Above

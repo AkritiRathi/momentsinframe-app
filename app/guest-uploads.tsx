@@ -54,6 +54,7 @@ import GalleryCountLine from '../components/GalleryCountLine';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { readPhotoOrder, inPhotoOrder, orderWords, type PhotoOrder } from '../lib/photoOrder';
+import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -293,6 +294,7 @@ export default function GuestUploadsScreen() {
   });
   // Report and Delete open Reported Photos the same way (2026-12-04).
   function openReportedPhotos(photoId?: string | null) {
+    tripLine({ kind: 'button', op: 'reported-photos', scr: 'guest-uploads' }); // ⏱ TRIP LOG
     // 2026-12-04 (the user: "Yes to all"): Reported Photos is opened FIRST and the
     // full-screen photo closed after, so its fade shows the logo screen there,
     // not this screen for a moment.
@@ -681,6 +683,7 @@ export default function GuestUploadsScreen() {
     setShowScrollTop(false);
   }
   function startDeleteMode() {
+    tripLine({ kind: 'button', op: 'delete-mode', scr: 'guest-uploads' }); // ⏱ TRIP LOG
     freshListAtTop();
     setMode('delete');
   }
@@ -920,6 +923,7 @@ export default function GuestUploadsScreen() {
   }
 
   async function handleLightboxDownload() {
+    tripLine({ kind: 'button', op: 'download-one', scr: 'guest-uploads' }); // ⏱ TRIP LOG
     const photo = photos[lightboxIndex];
     if (!photo) return;
     showAlert('Download photo', 'Save this photo to your Downloads folder?', [
@@ -948,6 +952,7 @@ export default function GuestUploadsScreen() {
   }
 
   async function handleLightboxShare() {
+    tripLine({ kind: 'button', op: 'share-one', scr: 'guest-uploads' }); // ⏱ TRIP LOG
     const photo = photos[lightboxIndex];
     if (!photo) return;
     setSharingPhoto(true);
@@ -979,6 +984,7 @@ export default function GuestUploadsScreen() {
   }
 
   async function handleDownload() {
+    tripLine({ kind: 'button', op: 'download-selected', scr: 'guest-uploads' }); // ⏱ TRIP LOG
     const ids = [...selected];
     if (ids.length === 0) return;
 

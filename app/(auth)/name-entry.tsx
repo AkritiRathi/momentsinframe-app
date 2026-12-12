@@ -12,6 +12,7 @@ import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
 import * as Linking from 'expo-linking';
 import { PRIVACY_URL, TERMS_URL } from '../../constants/config';
+import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 type Step = 'phone' | 'details';
 
@@ -57,6 +58,7 @@ export default function NameEntryScreen() {
   }, [renewMode]);
 
   async function handleContinue() {
+    tripLine({ kind: 'button', op: 'signin-go', scr: '(auth)/name-entry' }); // ⏱ TRIP LOG
     // 2026-12-10 (the user's "Yes"): an Indian mobile number starts with 6-9 - the same rule as the
     // server (onealbum-trial src/lib/sign-in-number.ts); 0-5 used to reach the server and show
     // "Could not send OTP", which could never work.
@@ -100,6 +102,7 @@ export default function NameEntryScreen() {
   }
 
   async function handleSubmit() {
+    tripLine({ kind: 'button', op: 'signin-submit', scr: '(auth)/name-entry' }); // ⏱ TRIP LOG
     // Both boxes are needed by everyone now — a returning person can change them (2026-12-10).
     if (!firstName.trim() || !lastName.trim()) {
       showAlert('Missing details', 'Please enter your first and last name.');
@@ -173,6 +176,7 @@ export default function NameEntryScreen() {
   }
 
   async function handleResend() {
+    tripLine({ kind: 'button', op: 'signin-resend', scr: '(auth)/name-entry' }); // ⏱ TRIP LOG
     try {
       await sendOtp(`91${mobile.trim()}`);
       showAlert('Sent', 'A new code has been sent to your WhatsApp.');

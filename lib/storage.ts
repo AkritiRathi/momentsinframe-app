@@ -267,6 +267,19 @@ export async function saveUploadNotification(slug: string, notif: Omit<UploadNot
     const entry: UploadNotification = { ...notif, id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, read: false };
     await AsyncStorage.setItem(notifKey(slug), JSON.stringify([entry, ...existing]));
   } catch {}
+  // ⏱ 2026-12-12 THE TRIP LOG: the END of an upload (every upload saves one
+  // bell entry here) — counts only, never file names. Recorded here, not
+  // inside the protected upload code. Required lazily: lib/tripLog.ts imports
+  // this file, so a top-level import would make a loop.
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { tripLine } = require('./tripLog') as typeof import('./tripLog');
+    tripLine({
+      kind: 'upload', op: 'end-' + notif.source, code: notif.failedCount > 0 ? 'some-failed' : 'ok',
+      n: { added: notif.photosAdded, dups: notif.duplicatesSkipped, upgraded: notif.upgradesFound, failed: notif.failedCount, skipped: notif.preSkipped ?? 0, removed: notif.removedData?.length ?? 0 },
+      fail: notif.failedCount > 0,
+    });
+  } catch { /* never fail */ }
 }
 
 export async function getUploadNotifications(slug: string): Promise<UploadNotification[]> {

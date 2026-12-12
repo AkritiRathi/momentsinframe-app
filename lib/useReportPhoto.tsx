@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import NotePopup from '../components/NotePopup';
 import { reportPhoto } from './api';
+import { tripLine } from './tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import { REPORT_TEXT, reportButtonFor, reportedByText, EventRole, ReportMarks } from './reports';
 
 // ⭐ REPORTING FROM THE FULL-SCREEN PHOTO (2026-11-30, the user's yes): the
@@ -32,6 +33,7 @@ export function useReportPhoto(opts: {
 
   async function send(id: string, note: string) {
     if (sendingRef.current) return;
+    tripLine({ kind: 'button', op: 'report-send', n: { noteLen: note.length } }); // ⏱ TRIP LOG (never the note)
     sendingRef.current = true;
     setSending(true);
     try {

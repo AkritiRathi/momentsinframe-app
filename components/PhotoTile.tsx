@@ -69,7 +69,14 @@ const PhotoTile = memo(forwardRef<View, Props>(function PhotoTile({
       <LongPressPulse ref={pulseRef}>
         {thumbUrl
           ? <ExpoImage
-              source={{ uri: thumbUrl }} style={styles.image} contentFit="cover" cachePolicy="memory-disk" recyclingKey={photoId}
+              // ⭐ 2026-12-12 ([thumb-cache-name], the user: "Yes for all"): the phone
+              // keeps each small photo under its STORAGE FILE NAME (the address
+              // without the signature after "?"), not the whole address — the
+              // server signs a new address on every visit, so keyed by the address
+              // the phone never found what it already had and downloaded it again.
+              // The file name is per event and new whenever a better copy replaces
+              // the photo. No hook here (forwardRef + memo; hook-order rule X29).
+              source={{ uri: thumbUrl, cacheKey: thumbUrl.split('?')[0] }} style={styles.image} contentFit="cover" cachePolicy="memory-disk" recyclingKey={photoId}
               onLoadStart={timed ? () => perfView.thumbStart(thumbUrl) : undefined}
               onLoad={timed ? () => perfView.thumbLoaded(thumbUrl) : undefined} /* ⏱ PERF */
             />

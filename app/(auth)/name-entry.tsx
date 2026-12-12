@@ -62,7 +62,9 @@ export default function NameEntryScreen() {
     // 2026-12-10 (the user's "Yes"): an Indian mobile number starts with 6-9 - the same rule as the
     // server (onealbum-trial src/lib/sign-in-number.ts); 0-5 used to reach the server and show
     // "Could not send OTP", which could never work.
-    if (!/^[6-9]\d{9}$/.test(mobile.trim())) {
+    // ⭐ 2026-12-13 (the user: "Yes to all"): also exactly the Apple review number 5000000000
+    // (server sign-in-number.ts REVIEW_NUMBER); every other 0-5 number still refused.
+    if (!/^[6-9]\d{9}$/.test(mobile.trim()) && mobile.trim() !== '5000000000') {
       showAlert('Invalid number', 'Please enter a valid 10-digit mobile number.');
       return;
     }

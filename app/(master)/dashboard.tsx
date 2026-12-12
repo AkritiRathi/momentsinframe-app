@@ -291,6 +291,16 @@ export default function DashboardScreen() {
                   <Text style={styles.dropText}>Manage Whitelist</Text>
                 </TouchableOpacity>
               )}
+              {/* ⭐ 2026-12-13 (the user: "Yes to all"): the Apple review number's page, master only. */}
+              {organiserPhone === '8826388888' && <View style={styles.dropDivider} />}
+              {organiserPhone === '8826388888' && (
+                <TouchableOpacity style={styles.dropRow} onPress={() => {
+                  setSettingsVisible(false);
+                  router.push('/(master)/review-login');
+                }}>
+                  <Text style={styles.dropText}>Review login</Text>
+                </TouchableOpacity>
+              )}
             </View>
           </TouchableOpacity>
         </Modal>
@@ -351,6 +361,7 @@ headerTitle: { ...Typography.sectionHeading, color: Colors.white },
   dropdown: { backgroundColor: '#1C1C1C', borderRadius: 12, borderWidth: 0.5, borderColor: '#333', overflow: 'hidden' },
   dropRow: { paddingHorizontal: 16, paddingVertical: 14 },
   dropText: { fontSize: 14, fontWeight: '600', color: Colors.white },
+  dropDivider: { height: 0.5, backgroundColor: '#333' },
   cpOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center', padding: 32 },
   cpBox: { backgroundColor: '#1C1C1C', borderRadius: 16, padding: 24, width: '100%', borderWidth: 0.5, borderColor: '#333' },
   cpTitle: { fontSize: 15, fontWeight: '700', color: Colors.white, marginBottom: 16 },

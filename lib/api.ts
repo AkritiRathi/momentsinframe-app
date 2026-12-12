@@ -307,6 +307,23 @@ export async function removeFromWhitelist(callerPhone: string, password: string,
   return del(`/api/native/whitelist/${targetPhone}`, { callerPhone, password });
 }
 
+// ⭐ 2026-12-13 THE REVIEW LOGIN PAGE (master only; the user: "Yes to all", part 5).
+export type ReviewLoginData = {
+  number?: string; blocked?: boolean; switchMissing?: boolean; onOrganiserList?: boolean;
+  events?: { slug: string; name: string; createdAt: string | null; expiresAt: string | null; photoCount: number }[];
+  signIns?: { at: string; platform: string | null; device: string | null }[];
+  error?: string;
+};
+export async function getReviewLogin(phone: string, password: string): Promise<ReviewLoginData> {
+  return get('/api/native/review-login', { 'x-organiser-phone': phone, 'x-organiser-password': password });
+}
+export async function reviewLoginAction(phone: string, password: string, action: 'block' | 'unblock' | 'clear-signins'): Promise<{ success?: boolean; blocked?: boolean; error?: string }> {
+  return post('/api/native/review-login', { callerPhone: phone, password, action });
+}
+export async function deleteReviewEvent(slug: string, phone: string, password: string): Promise<{ success?: boolean; error?: string }> {
+  return del(`/api/native/review-login/events/${encodeURIComponent(slug)}`, { callerPhone: phone, password });
+}
+
 export async function listEvents(organiserPhone: string, organiserPassword: string) {
   return get('/api/native/events', {
     'x-organiser-phone': organiserPhone,

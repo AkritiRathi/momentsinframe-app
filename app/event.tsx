@@ -135,8 +135,23 @@ const asTime = (t: unknown): number | null =>
 // when it was added to the library; Android = date taken, else last changed
 // (WhatsApp photos often have no date taken). The server shows Other Photos by
 // it — display only, never part of duplicate detection.
-const phoneDateOf = (a: { creationTime?: unknown; modificationTime?: unknown } | null | undefined): number | null =>
-  asTime(a?.creationTime) ?? asTime(a?.modificationTime);
+// ⭐ 2026-12-12 (overnight Q5, the user: "Yes"): the PHONE'S OWN CLOCK. The
+// phone keeps this date as a moment; the server shows it on the India clock.
+// So it is moved by (the phone's offset at that moment − India's 5:30): on the
+// India clock it then reads exactly what the phone shows (a WhatsApp photo saved
+// at 8 PM in Paris shows 8 PM) — the same idea as the camera-photo pair
+// (protected item 4, untouched). In India the move is 0: nothing changes there.
+// Display only — duplicate detection / upgrade / upload checks never read it
+// (checked in both repos 2026-12-12).
+const IST_OFFSET_MIN = 330;
+const phoneDateOf = (a: { creationTime?: unknown; modificationTime?: unknown } | null | undefined): number | null => {
+  const ms = asTime(a?.creationTime) ?? asTime(a?.modificationTime);
+  if (ms === null) return null;
+  const phoneOffsetMin = -new Date(ms).getTimezoneOffset(); // India +330, Paris (winter) +60
+  if (!Number.isFinite(phoneOffsetMin)) return ms;
+  const shifted = ms + (phoneOffsetMin - IST_OFFSET_MIN) * 60000;
+  return shifted > 0 ? shifted : ms;
+};
 function indexMyUploads(photos: Photo[], userMobile: string | null | undefined): UploadedIndex {
   const index: UploadedIndex = new Map();
   if (!userMobile) return index;

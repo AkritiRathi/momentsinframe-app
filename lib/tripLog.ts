@@ -64,6 +64,8 @@ let writeTimer: ReturnType<typeof setTimeout> | null = null;
 let net = 'unknown';
 let currentScreen = '';
 let lastBackgroundAt = 0;           // when the app last went to the background (fix 6)
+let savedCount: number | null = null; // the count read from meta.json (fix F, 2026-12-13)
+let recounted = false;              // the files were counted for real this run (fix F)
 
 function randomId(): string {
   let s = '';
@@ -87,15 +89,23 @@ function loadMeta(): Promise<void> {
           const m = JSON.parse(await FileSystem.readAsStringAsync(META));
           if (typeof m?.install === 'string') installId = m.install;
           if (typeof m?.seq === 'number' && isFinite(m.seq)) seq = m.seq + seq; // lines made before the load follow on
+          if (typeof m?.count === 'number' && isFinite(m.count) && m.count >= 0) savedCount = m.count;
         }
       } catch { /* a fresh start */ }
       if (!installId) installId = 'a' + randomId();
-      try {
-        const files = await chunkFiles();
-        let n = 0;
-        for (const f of files) n += (await readChunk(f)).length;
-        fileCount = n;
-      } catch { /* the count is only for the cap */ }
+      // ⏱ 2026-12-13 (overnight Q7 fix F, the user: "Yes to all"): the count of
+      // lines on file is kept in this small file, so opening the app no longer
+      // reads every saved file. Only when it is missing (the first open after
+      // this update) are the files counted once.
+      if (savedCount !== null) fileCount = savedCount;
+      else {
+        try {
+          const files = await chunkFiles();
+          let n = 0;
+          for (const f of files) n += (await readChunk(f)).length;
+          fileCount = n;
+        } catch { /* the count is only for the cap */ }
+      }
     })();
   }
   return metaLoaded;
@@ -152,14 +162,30 @@ function writePending(): Promise<void> {
       return;
     }
     // The lines are on file now; these two may fail without writing them twice.
-    try { await writeAtomic(META, JSON.stringify({ install: installId, seq })); } catch { /* next time */ }
     try { await trimFiles(); } catch { /* next time */ }
+    try { await writeMeta(); } catch { /* next time */ }
   });
 }
 
-/** Over 10,000 lines on file: the oldest TIMING lines make room; failures stay. */
+/** install id, line number and (fix F) the count of lines on file. */
+async function writeMeta(): Promise<void> {
+  await writeAtomic(META, JSON.stringify({ install: installId, seq, count: fileCount }));
+}
+
+/** Over 10,000 lines on file: the oldest TIMING lines make room; failures stay.
+ *  The kept count may be out of date (the app stopped before saving it), so
+ *  before anything is removed the files are counted for real (fix F). */
 async function trimFiles(): Promise<void> {
   if (fileCount <= MAX_LINES) return;
+  // Recounted once per app run (the kept count is exact after that); review
+  // fix 2026-12-13 — not on every write while the phone sits at the cap.
+  if (!recounted) {
+    let real = 0;
+    for (const f of await chunkFiles()) real += (await readChunk(f)).length;
+    fileCount = real;
+    recounted = true;
+    if (fileCount <= MAX_LINES) return;
+  }
   let over = fileCount - MAX_LINES;
   for (const f of await chunkFiles()) {
     if (over <= 0) break;
@@ -235,7 +261,7 @@ async function sendNow(force = false): Promise<void> {
     const d = device();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
-    let data: { saved?: unknown; reason?: unknown } | null = null;
+    let data: { saved?: unknown; reason?: unknown; tooBig?: unknown } | null = null;
     try {
       const res = await fetch(`${API_BASE_URL}${TRIP_PATH}`, {
         method: 'POST',
@@ -246,9 +272,14 @@ async function sendNow(force = false): Promise<void> {
       data = await res.json().catch(() => null);
     } finally { clearTimeout(timer); }
     if (data?.reason === 'login') { backoffUntil = Date.now() + LOGIN_BACKOFF_MS; return; }
-    if (Array.isArray(data?.saved) && data!.saved.length) {
-      const ids = new Set(data!.saved.filter((x): x is string => typeof x === 'string'));
-      await serial(() => removeSaved(ids));
+    // ⏱ 2026-12-13 (fix C): too large for the server to read — these lines can
+    // never be saved, so they are dropped instead of being sent again for ever.
+    const doneIds = data?.tooBig === true
+      ? lines.map((l) => l.id)
+      : Array.isArray(data?.saved) ? data!.saved.filter((x): x is string => typeof x === 'string') : [];
+    if (doneIds.length) {
+      const ids = new Set(doneIds);
+      await serial(async () => { await removeSaved(ids); try { await writeMeta(); } catch { /* next time */ } });
       if (fileCount > 0) scheduleSend();
     }
   } catch { /* offline or anything else: the lines stay and are tried again */ }
@@ -279,7 +310,9 @@ function start(): void {
       // lines stay on file and go with the next send.
       void writePending().then(() => sendNow(true), () => {});
     });
-    setTimeout(() => { void sendNow(true); }, 5000);                  // app open
+    // ⏱ 2026-12-13 (fix F): the first send waits until the first screens have
+    // settled (was 5 s), so it does not compete with them while the app opens.
+    setTimeout(() => { void sendNow(true); }, 15000);                 // app open
   } catch { /* never fail */ }
 }
 
@@ -341,6 +374,7 @@ export async function clearTripLog(): Promise<void> {
     await serial(async () => {
       await FileSystem.deleteAsync(DIR, { idempotent: true });
       fileCount = 0; installId = ''; seq = 0; metaLoaded = null;
+      savedCount = null; recounted = false;   // fix F: the old account's count is not carried over (review fix)
     });
   } catch { /* never fail */ }
   stopped = false;

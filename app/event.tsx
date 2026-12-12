@@ -3383,7 +3383,8 @@ export default function EventScreen() {
                     Off while My Uploads, select / delete mode or an upload is on (2026-11-07, the user's "Yes"). */}
                 <TouchableOpacity ref={menuBtnRef} style={[styles.menuBtn, (myUploadsFilter || selectMode || deleteMode || bgUploading) && { opacity: 0.35 }]} disabled={myUploadsFilter || selectMode || deleteMode || bgUploading} onPress={() => {
                   menuBtnRef.current?.measure((_x: number, _y: number, width: number, height: number, pageX: number, pageY: number) => {
-                    setMenuBtnLayout({ top: pageY + height, right: SCREEN_WIDTH - pageX - width });
+                    // 2026-12-13 (overnight Q12, the user: "Yes to all"): 4 points below the button, like Home (D55).
+                    setMenuBtnLayout({ top: pageY + height + 4, right: SCREEN_WIDTH - pageX - width });
                     setMenuVisible(true);
                   });
                 }}>

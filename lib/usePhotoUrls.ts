@@ -22,8 +22,6 @@
 // Addresses stay valid until the event expires (server: computeSignedUrlExpiry),
 // so keeping them is safe.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
-import { Image as ExpoImage } from 'expo-image';
 import { getPhotoUrls } from './api';
 import { perfView } from './perf'; // ⏱ TEMPORARY — remove before the launch
 
@@ -87,12 +85,12 @@ export function usePhotoUrls(slug: string, getPhone: () => string | undefined) {
           }
           if (Object.keys(got).length === 0) return;
           setUrls(prev => ({ ...prev, ...got }));
-          // iPhone: warm the cache for THESE thumbnails only — they are the
-          // ones about to be on screen.
-          if (Platform.OS === 'ios') {
-            const thumbs = Object.values(got).map(u => u.thumbUrl).filter(Boolean) as string[];
-            if (thumbs.length > 0) ExpoImage.prefetch(thumbs);
-          }
+          // ⭐ G3 #28 (2026-12-13, the user: "Yes"): the iPhone-only warm-up
+          // (ExpoImage.prefetch) is REMOVED. It could store the small photos only
+          // under their full signed address, which is new on every visit, so every
+          // visit downloaded and stored them again (~20-60 MB a day on roaming,
+          // estimate). The small photos now load as on Android, kept by their file
+          // name (components/PhotoTile.tsx cacheKey) — nothing downloaded twice.
         })
         .catch(() => { /* not marked loaded → asked again when next needed */ })
         .finally(() => {

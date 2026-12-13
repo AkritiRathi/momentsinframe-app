@@ -58,7 +58,13 @@ function Slide({ uri, width, onLoaded }: { uri: string | null | undefined; width
     <View style={{ width, height: '100%', justifyContent: 'center', alignItems: 'center' }}>
       {uri ? (
         <Image
-          source={{ uri }}
+          // ⭐ G3 #29 (2026-12-13, the user: "Yes"): kept by the photo's FILE NAME
+          // (the address without the signature after "?"), as the small photos are
+          // since 2026-12-12 — the address is new on every visit, so keyed by it the
+          // phone downloaded every full-screen photo again. Every saved or replaced
+          // photo gets a new random file name on the server (upload/route.ts), so an
+          // old copy can never show. Image source only — no gesture touched (P5).
+          source={{ uri, cacheKey: uri.split('?')[0] }}
           style={{ width, height: '100%' }}
           contentFit="contain"
           cachePolicy="memory-disk"

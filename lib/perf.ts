@@ -34,9 +34,9 @@ const stat = (a: number[]) => {
 
 // Gallery thumbnails + the full-screen photo, summarised: one line every
 // 30 s and when the app goes to the background — never one line per photo.
-// ⚠ iPhone warms its thumbnail cache ahead of the grid (lib/usePhotoUrls.ts),
-// so iPhone thumbnail times can read near zero; the address requests (urlMs)
-// and "first screen shown" (firstMs) are the useful iPhone numbers.
+// [Until 2026-12-13 the iPhone warmed its thumbnail cache ahead of the grid, so
+// iPhone thumbnail times read near zero; the warm-up was removed (G3 #28) — from
+// then on iPhone thumbnail times are real, comparable with Android.]
 const FIRST_SCREEN = 12;
 const v = {
   screen: '', t0: 0, listMs: null as number | null, firstMs: null as number | null, shown: 0,

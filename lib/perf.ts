@@ -42,15 +42,28 @@ const v = {
   screen: '', t0: 0, listMs: null as number | null, firstMs: null as number | null, shown: 0,
   thumbs: [] as number[], starts: new Map<string, number>(), full: [] as number[], fullT0: 0,
   urlN: 0, urlMs: 0, started: false,
+  // ⏱ 2026-12-13 (the user: "Yes to both"): WHERE each picture came from, as the
+  // photo library reports it — none = the internet, disk = the phone's storage,
+  // memory = already in memory. Proves whether a picture used data.
+  tNet: 0, tDisk: 0, tMem: 0, fNet: 0, fDisk: 0, fMem: 0,
 };
+
+type CacheType = 'none' | 'disk' | 'memory' | undefined;
+function countFrom(full: boolean, ct: CacheType) {
+  if (ct === 'none') { if (full) v.fNet++; else v.tNet++; }
+  else if (ct === 'disk') { if (full) v.fDisk++; else v.tDisk++; }
+  else if (ct === 'memory') { if (full) v.fMem++; else v.tMem++; }
+}
 
 function flush() {
   if (!v.screen) return;
-  if (v.thumbs.length || v.urlN || v.listMs !== null) {
-    reportPerf(v.screen, { kind: 'view', op: 'gallery', n: v.thumbs.length, ...stat(v.thumbs), firstMs: v.firstMs, listMs: v.listMs, urlN: v.urlN, urlMs: v.urlMs });
+  const tFrom = v.tNet + v.tDisk + v.tMem, fFrom = v.fNet + v.fDisk + v.fMem;
+  if (v.thumbs.length || v.urlN || v.listMs !== null || tFrom) {
+    reportPerf(v.screen, { kind: 'view', op: 'gallery', n: v.thumbs.length, ...stat(v.thumbs), firstMs: v.firstMs, listMs: v.listMs, urlN: v.urlN, urlMs: v.urlMs, fromNet: v.tNet, fromDisk: v.tDisk, fromMem: v.tMem });
   }
-  if (v.full.length) reportPerf(v.screen, { kind: 'view', op: 'full', n: v.full.length, ...stat(v.full) });
+  if (v.full.length || fFrom) reportPerf(v.screen, { kind: 'view', op: 'full', n: v.full.length, ...stat(v.full), fromNet: v.fNet, fromDisk: v.fDisk, fromMem: v.fMem });
   v.thumbs = []; v.full = []; v.urlN = 0; v.urlMs = 0; v.listMs = null; v.firstMs = null;
+  v.tNet = 0; v.tDisk = 0; v.tMem = 0; v.fNet = 0; v.fDisk = 0; v.fMem = 0;
 }
 
 export const perfView = {
@@ -75,12 +88,15 @@ export const perfView = {
     if (v.starts.size > 500) v.starts.clear();
     v.starts.set(uri, Date.now());
   },
-  thumbLoaded(uri: string | null | undefined) {
+  thumbLoaded(uri: string | null | undefined, cacheType?: CacheType) {
+    countFrom(false, cacheType);
     v.shown++;
     if (v.shown === FIRST_SCREEN && v.t0 && v.firstMs === null) v.firstMs = Date.now() - v.t0;
     const s = uri ? v.starts.get(uri) : undefined;
     if (s) { v.thumbs.push(Date.now() - s); v.starts.delete(uri!); }
   },
+  /** A full-screen picture finished loading — where it came from (2026-12-13). */
+  fullFrom(cacheType?: CacheType) { countFrom(true, cacheType); },
   fullLoading(loading: boolean) {
     if (loading) v.fullT0 = Date.now();
     else if (v.fullT0) { v.full.push(Date.now() - v.fullT0); v.fullT0 = 0; }

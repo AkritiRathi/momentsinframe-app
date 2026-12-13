@@ -4,6 +4,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useSharedValue, useAnimatedStyle, withSpring, withTiming, runOnJS } from 'react-native-reanimated';
 import { Image } from 'expo-image';
 import { Colors } from '../constants/colors';
+import { perfView } from '../lib/perf'; // ⏱ TRIP LOG (2026-12-13) — remove after the trip
 
 // ⭐ THE ONE PHOTO VIEWER (2026-11-05, the user: "Yes, I agree" — one
 // universal viewer; memory project_download_progress_ui, "UNIVERSAL VIEWER").
@@ -68,7 +69,10 @@ function Slide({ uri, width, onLoaded }: { uri: string | null | undefined; width
           style={{ width, height: '100%' }}
           contentFit="contain"
           cachePolicy="memory-disk"
-          onLoad={() => { setLoaded(true); onLoaded(); }}
+          // ⏱ TRIP LOG (2026-12-13, the user: "Yes to both"): also counts where the
+          // picture came from (the internet / the phone's storage / memory). A
+          // count only — no gesture touched (P5); remove after the trip.
+          onLoad={(e) => { setLoaded(true); onLoaded(); try { perfView.fullFrom(e?.cacheType); } catch { /* never fail */ } }}
         />
       ) : null}
       {(!uri || !loaded) && <ActivityIndicator color={Colors.accent} style={StyleSheet.absoluteFill} />}

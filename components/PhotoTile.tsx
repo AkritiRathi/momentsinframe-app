@@ -78,7 +78,7 @@ const PhotoTile = memo(forwardRef<View, Props>(function PhotoTile({
               // the photo. No hook here (forwardRef + memo; hook-order rule X29).
               source={{ uri: thumbUrl, cacheKey: thumbUrl.split('?')[0] }} style={styles.image} contentFit="cover" cachePolicy="memory-disk" recyclingKey={photoId}
               onLoadStart={timed ? () => perfView.thumbStart(thumbUrl) : undefined}
-              onLoad={timed ? () => perfView.thumbLoaded(thumbUrl) : undefined} /* ⏱ PERF */
+              onLoad={timed ? (e) => perfView.thumbLoaded(thumbUrl, e?.cacheType) : undefined} /* ⏱ PERF (+ where it came from, 2026-12-13) */
             />
           : <View style={styles.skeleton} />
         }

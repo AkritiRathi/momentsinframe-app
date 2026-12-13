@@ -28,6 +28,10 @@ const KNOWN_HEADINGS = new Set([
   "Could not log out other devices",
   "Couldn't check your events",
   "Couldn't connect",
+  "Couldn't clear", // G2 #23
+  "Couldn't confirm", // G2 #6, #8
+  "Couldn't load", // G2 #13 (Recycle bin refresh)
+  "Couldn't load the list", // G2 #15
   "Couldn't send the request",
   "Delete Account",
   "Delete permanently?",
@@ -101,6 +105,37 @@ const HEADING_PATTERNS: [RegExp, string][] = [
   [/^Make .+ an Admin\?$/, 'make-admin'],
   [/^Remove .+\?$/, 'remove-person'],
 ];
+// G2 #39 (2026-12-13, the user: "Yes"): many different pop-ups share one heading
+// ("Error"), so the review could not tell them apart. For the app's OWN fixed
+// messages below, the line also says which one (a short word). A message from
+// the server, or anything not on this list, adds nothing — so no name, number
+// or other personal text can ever be recorded.
+const KNOWN_MESSAGES: Record<string, string> = {
+  "Something went wrong. Please check your connection and try again.": 'wrong-connection',
+  "Something went wrong. Please try again.": 'wrong',
+  "Could not send OTP. Please try again.": 'send-code',
+  "Could not resend OTP. Please try again.": 'resend-code',
+  "Could not read the QR code. Please try again.": 'qr-read',
+  "Could not open event. Please try again.": 'open-event',
+  "Could not load your profile. Please restart the app.": 'profile',
+  "Could not load the guest list. Please try again.": 'guest-list',
+  "Could not load photos. Check your connection.": 'photos-list',
+  "Could not check for updates. Make sure you are connected to the internet.": 'update-check',
+  "Couldn't connect. Please check your connection and try again.": 'no-connection',
+  "Couldn't save. Please check your connection and try again.": 'not-saved',
+  "Couldn't confirm the delete. Please check your connection, then open My Events — if the event is gone, it was deleted.": 'delete-event-unconfirmed',
+  "Couldn't send the code on WhatsApp. Please try again in a moment.": 'whatsapp-failed',
+  "Please check your connection and pull down to refresh.": 'unconfirmed',
+  "Please check your connection and try again.": 'connection',
+};
+function popupCode(title: string, message?: string): string {
+  const base = headingCode(title);
+  try {
+    const m = message ? KNOWN_MESSAGES[message] : undefined;
+    return m ? `${base}:${m}` : base;
+  } catch { return base; }
+}
+
 function headingCode(title: string): string {
   try {
     if (KNOWN_HEADINGS.has(title)) return title.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '') || 'other';
@@ -149,7 +184,7 @@ export function useAlert() {
   // question (lib/zipChoice.ts). Every other pop-up passes nothing and is
   // drawn exactly as before.
   function showAlert(title: string, message?: string, buttons: AlertButton[] = [{ text: 'OK' }], detail?: string, rowButtons?: boolean, justify?: boolean, backCloses?: boolean, tip?: string) {
-    try { tripLine({ kind: 'popup', op: 'shown', code: headingCode(title), n: { buttons: buttons.length } }); } catch { /* never fail */ } // ⏱ TRIP LOG
+    try { tripLine({ kind: 'popup', op: 'shown', code: popupCode(title, message), n: { buttons: buttons.length } }); } catch { /* never fail */ } // ⏱ TRIP LOG
     setConfig({ title, message, detail, buttons, rowButtons, justify, backCloses, tip });
   }
 
@@ -176,7 +211,7 @@ export function useAlert() {
           btn.style === 'cancel' && alertStyles.btnCancel,
         ]}
         onPress={() => {
-          try { tripLine({ kind: 'popup', op: 'tap-' + (btn.style ?? 'default'), code: headingCode(config.title), n: { i: globalIdx } }); } catch { /* never fail */ } // ⏱ TRIP LOG
+          try { tripLine({ kind: 'popup', op: 'tap-' + (btn.style ?? 'default'), code: popupCode(config.title, config.message), n: { i: globalIdx } }); } catch { /* never fail */ } // ⏱ TRIP LOG
           setConfig(null); btn.onPress?.();
         }}
       >

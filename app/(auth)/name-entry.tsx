@@ -5,7 +5,7 @@ import {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useState, useEffect, useRef } from 'react';
 import { saveUserProfile, getUserProfile, getSessionToken } from '../../lib/storage';
-import { registerUser, lookupUsers, sendOtp, verifyOtp, changeUserName } from '../../lib/api';
+import { registerUser, lookupUsers, sendOtp, verifyOtp, changeUserName, isNoConnection, codeSendProblem, NO_CONNECTION } from '../../lib/api';
 import { NAME_MAX, lettersOnly, titleCase, sameName, splitName } from '../../lib/nameRules';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
@@ -96,8 +96,9 @@ export default function NameEntryScreen() {
       }
 
       setStep('details');
-    } catch {
-      showAlert('Error', 'Could not send OTP. Please try again.');
+    } catch (err) {
+      // G2 #11 (2026-12-13): no connection / WhatsApp failed / other, each said plainly.
+      showAlert('Error', codeSendProblem(err, 'Could not send OTP. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -128,7 +129,10 @@ export default function NameEntryScreen() {
       }
     } catch (err: any) {
       const msg: string = err?.message ?? '';
-      if (msg.toLowerCase().includes('expired')) {
+      if (isNoConnection(err)) {
+        // G2 #11: a lost connection is not a wrong code.
+        showAlert("Couldn't connect", NO_CONNECTION);
+      } else if (msg.toLowerCase().includes('expired')) {
         showAlert('Code expired', 'This OTP has expired. Tap Resend to get a new one.');
       } else {
         showAlert('Incorrect code', 'The OTP you entered is incorrect. Please enter correct OTP.');
@@ -182,8 +186,8 @@ export default function NameEntryScreen() {
     try {
       await sendOtp(`91${mobile.trim()}`);
       showAlert('Sent', 'A new code has been sent to your WhatsApp.');
-    } catch {
-      showAlert('Error', 'Could not resend OTP. Please try again.');
+    } catch (err) {
+      showAlert('Error', codeSendProblem(err, 'Could not resend OTP. Please try again.'));
     }
   }
 

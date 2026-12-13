@@ -17,15 +17,16 @@ import { getOrganiserPassword } from '../../lib/auth';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
+import { eventEndText } from '../../lib/eventEndDate';
 import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 function isExpired(expiresAt: string): boolean {
   return new Date(expiresAt) < new Date();
 }
 
+// G2 #34 (2026-12-13): the one shared end-date piece — the same in every country.
 function formatExpiry(expiresAt: string): string {
-  const d = new Date(expiresAt);
-  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  return eventEndText(expiresAt);
 }
 
 export default function JoinEventScreen() {
@@ -373,13 +374,26 @@ export default function JoinEventScreen() {
     // ⭐ The NETWORK calls still run in parallel — that is the slow part and
     // it is safe. Only the CACHE WRITES are collected and applied once, which
     // is what the race needed. Same wall-clock, no lost events.
+    // ⭐ G2 #7 (2026-12-13, the user: "Yes"): each check waits at most 10 s; a
+    // check that fails or gives no role KEEPS the saved event and its saved role
+    // (an Admin stays Admin), and the list always opens. [Was: the Admin check
+    // broke off with no signal, so the spinner never stopped; an error answer
+    // turned a saved Admin into 'user'.]
     const checks = await Promise.all(guestEvents.map(async (e) => {
-      const exists = await checkEventExists(e.slug);
-      if (!exists) return { remove: e.slug };
-      if (!profile?.mobile) return {};
-      const adminCheck = await checkAdminStatus(e.slug, profile.mobile);
-      const freshRole = adminCheck.role ?? 'user';
-      return { save: { ...e, role: freshRole, isOrganiser: e.isOrganiser || freshRole === 'organiser' } };
+      try {
+        const exists = await checkEventExists(e.slug);
+        if (!exists) return { remove: e.slug };
+        if (!profile?.mobile) return {};
+        const adminCheck = await checkAdminStatus(e.slug, profile.mobile, 10000);
+        // A role = Organiser / Admin; isAdmin false WITHOUT an error = a plain
+        // guest; an answer carrying an error (the server's "try again" also says
+        // isAdmin false, check-admin/route.ts :27) = could not check -> keep
+        // what is saved. (Independent review, 2026-12-13.)
+        const answer = adminCheck as { isAdmin?: boolean; role?: string; error?: string } | undefined;
+        const freshRole = answer?.error ? undefined : answer?.role ?? (answer?.isAdmin === false ? 'user' : undefined);
+        if (!freshRole) return {};
+        return { save: { ...e, role: freshRole, isOrganiser: e.isOrganiser || freshRole === 'organiser' } };
+      } catch { return {}; }
     }));
     await removeJoinedEvents(checks.map(c => c.remove).filter(Boolean) as string[]);
     await saveJoinedEvents(checks.map(c => c.save).filter(Boolean) as JoinedEventEntry[]);

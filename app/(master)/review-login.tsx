@@ -18,6 +18,8 @@ import { getReviewLogin, reviewLoginAction, deleteReviewEvent, type ReviewLoginD
 import { Colors } from '../../constants/colors';
 import { useAlert } from '../../lib/useAlert';
 
+import { eventEndText } from '../../lib/eventEndDate';
+
 const MASTER_PHONE = '8826388888';
 
 // Event dates like My Events (dashboard.tsx); sign-in times in India time (C71).
@@ -215,7 +217,7 @@ export default function ReviewLoginScreen() {
             <View style={styles.eventLeft}>
               <Text style={styles.eventName} numberOfLines={1}>{e.name}</Text>
               <Text style={styles.eventSub}>
-                {day(e.createdAt)}{e.expiresAt ? ` – ${day(e.expiresAt)}` : ''} · {e.photoCount} photo{e.photoCount === 1 ? '' : 's'}
+                {day(e.createdAt)}{e.expiresAt ? ` – ${eventEndText(e.expiresAt)}` : ''} · {e.photoCount} photo{e.photoCount === 1 ? '' : 's'}
               </Text>
             </View>
             <TouchableOpacity style={styles.deleteBtn} onPress={() => onDelete(e.slug, e.name, e.photoCount)} disabled={!!busy}>

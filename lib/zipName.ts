@@ -12,12 +12,15 @@
 // names sorted by name line up oldest first; dots, as a colon is not allowed
 // in a Windows file name. [Was: "<event code>-photos-part1of3.zip".]
 
-/** "2026-12-07 15.05.12" — India time. */
+/** "2026-12-07 15.05.12 IST" — India time. */
 export function zipTimeText(at: Date): string {
   const t = new Date(at.getTime() + 330 * 60 * 1000);
   const two = (v: number) => String(v).padStart(2, '0');
+  // " IST" (G2 #32, 2026-12-13, the user: "Yes"): the time is India's — said so,
+  // for anyone downloading abroad. Same ending on every name, so they still sort
+  // oldest first. The website's zip-name.ts says the same (change both together).
   return `${t.getUTCFullYear()}-${two(t.getUTCMonth() + 1)}-${two(t.getUTCDate())} `
-    + `${two(t.getUTCHours())}.${two(t.getUTCMinutes())}.${two(t.getUTCSeconds())}`;
+    + `${two(t.getUTCHours())}.${two(t.getUTCMinutes())}.${two(t.getUTCSeconds())} IST`;
 }
 
 /**

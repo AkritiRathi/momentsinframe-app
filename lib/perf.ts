@@ -55,6 +55,11 @@ function flush() {
 
 export const perfView = {
   open(screen: string) {
+    // G2 #37 (2026-12-13, the user: "Yes"): the app's frame starts the timer when
+    // a screen comes into view (_layout.tsx) and the screen starts it again when
+    // its list loads — the second start cut the list time short. Started ONCE:
+    // the same screen started again before its list has arrived keeps the first.
+    if (v.screen === screen && v.t0 && v.listMs === null && Date.now() - v.t0 < 10000) return;
     flush();
     v.screen = screen; v.t0 = Date.now(); v.shown = 0; v.starts.clear();
     if (!v.started) {

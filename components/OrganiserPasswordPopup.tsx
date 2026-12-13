@@ -8,6 +8,7 @@ import HintTextInput from './HintTextInput';
 import { saveOrganiserSession } from '../lib/auth';
 import {
   organiserSetup, organiserChangePassword, organiserResetPassword, sendOtp, verifyOtp,
+  isNoConnection, codeSendProblem, NO_CONNECTION,
 } from '../lib/api';
 
 // ⭐ ONE Organiser password pop-up (2026-12-10, the user: "they should be the
@@ -91,8 +92,9 @@ export default function OrganiserPasswordPopup({ start, mobile, fullName, onClos
       await sendOtp(`91${mobile}`);
       setPwOtp('');
       setPw('forgot-verify');
-    } catch {
-      setPwError('Could not send OTP. Please try again.');
+    } catch (err) {
+      // G2 #11 (2026-12-13): no connection / WhatsApp failed / other.
+      setPwError(codeSendProblem(err, 'Could not send OTP. Please try again.'));
     } finally {
       setPwBusy(false);
     }
@@ -107,7 +109,7 @@ export default function OrganiserPasswordPopup({ start, mobile, fullName, onClos
       setPw('forgot-reset');
     } catch (err: any) {
       const msg: string = err?.message ?? '';
-      setPwError(msg.toLowerCase().includes('expired')
+      setPwError(isNoConnection(err) ? NO_CONNECTION : msg.toLowerCase().includes('expired')
         ? 'This OTP has expired. Tap Resend OTP to get a new one.'
         : 'The OTP you entered is incorrect. Please enter correct OTP.');
     } finally {

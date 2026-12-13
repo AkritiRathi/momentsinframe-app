@@ -41,6 +41,7 @@ import {
   checkAdminStatus, findMyPhotos, findMyPhotosReady,
 } from '../lib/api';
 import { chooseZip } from '../lib/zipChoice';
+import { eventEndText } from '../lib/eventEndDate';
 import { downloadZips } from '../lib/zipDownload';
 import { SkippedPhotosViewer } from '../components/SkippedPhotosViewer';
 import { usePhotoUrls, idsAroundRows } from '../lib/usePhotoUrls';
@@ -271,10 +272,9 @@ function summarizeUploadResults(results: UploadFileResult[], preSkipped: number)
   return parts.join(' · ') || 'Nothing uploaded';
 }
 
+// The event's END: the one shared piece, the same in every country (G2 #34).
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('en-IN', {
-    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata',
-  });
+  return eventEndText(iso);
 }
 
 // Calendar days from TODAY to the expiry date, both in India time (0 = expires
@@ -926,7 +926,13 @@ export default function EventScreen() {
   const [allowGuestDelete, setAllowGuestDelete] = useState(params.allowGuestDelete === 'true');
   const [viewOnly, setViewOnly] = useState(params.viewOnly === 'true');
   const [expiresAt, setExpiresAt] = useState(params.expiresAt ?? '');
-  const ownerPhone = params.ownerPhone ?? '';
+  // ⭐ G2 #3 (2026-12-13, the user: "Yes" — one trip traveller is an Admin): the
+  // Organiser's number and the event code come from the server's answer too, so
+  // an Admin whose app reopens straight into the event (no number saved with it)
+  // sees the right Delete choices and the "Event Code:" line. Display only —
+  // the server still decides every delete.
+  const [ownerPhone, setOwnerPhone] = useState(params.ownerPhone ?? '');
+  const [joinCode, setJoinCode] = useState(params.joinCode ?? '');
   const slug = params.slug;
 
   const [photos, setPhotos] = useState<Photo[]>([]);
@@ -1269,6 +1275,18 @@ export default function EventScreen() {
   }
 
   const lightboxPhotosRef = useRef<Photo[]>([]);
+  // ⭐ G2 #12 (2026-12-13, the user: "Yes"): when the list reloads (for example an
+  // upload ending) while a photo is open full screen, the viewer stays on THAT
+  // photo (found again by its id), or closes if it is gone. [Was: it kept its
+  // old position number in the new list — it jumped to another photo, or its
+  // buttons stopped working.] The shared viewer (PhotoViewer.tsx, P5) is untouched.
+  // The id shown is read from the LAST finished screen (prevShownIdRef), so a
+  // swipe or an open while the reload is on its way is followed too; a single
+  // delete during a reload is not mistaken for it (independent review, 2026-12-13).
+  const shownPhotoIdRef = useRef<string | null>(null);
+  const prevShownIdRef = useRef<string | null>(null);
+  const reloadPendingRef = useRef(false);
+  const justDeletedIdRef = useRef<string | null>(null);
 
   // ⭐ The lightbox's swipe / zoom / swipe-down gestures moved to the ONE shared
   // viewer, components/PhotoViewer.tsx (2026-11-05, the user's "Yes" — memory
@@ -1443,6 +1461,7 @@ export default function EventScreen() {
     // (2026-12-01 "Yes to all", as exitSelectMode does). Without it a drag
     // straight after a reload could tick photos further down.
     scrollOffsetRef.current = 0;
+    reloadPendingRef.current = true; // G2 #12
     // The floating section heading and the "scroll to top" button belong to the
     // old place in the list: back to the top, they go (the review, 2026-12-02).
     setShowScrollTop(false);
@@ -1467,7 +1486,7 @@ export default function EventScreen() {
       perfView.open('ev'); // ⏱ PERF
       const data = await getEventPhotos(slug, params.adminPhone || undefined, userMobileRef.current ?? undefined);
       perfView.listLoaded(); // ⏱ PERF
-      if (data.error) { setLoading(false); showAlert('Error', data.error); return; }
+      if (data.error) { reloadPendingRef.current = false; setLoading(false); showAlert('Error', data.error); return; }
       if (quiet) {
         clearMarks();
         if (!skipSave) await saveLastVisitedAt(slug, visitedAt);
@@ -1491,6 +1510,8 @@ export default function EventScreen() {
         if (typeof data.event.view_only === 'boolean') setViewOnly(data.event.view_only);
         if (typeof data.event.allow_guest_delete === 'boolean') setAllowGuestDelete(data.event.allow_guest_delete);
         if (data.event.expires_at) setExpiresAt(data.event.expires_at);
+        if (typeof data.event.ownerPhone === 'string' && data.event.ownerPhone) setOwnerPhone(data.event.ownerPhone); // G2 #3
+        if (typeof data.event.join_code === 'string' && data.event.join_code) setJoinCode(data.event.join_code); // G2 #3
         if (userMobileRef.current && data.event.isBlocked === true) {
           setLoading(false);
           leaveBecauseRemoved();
@@ -1523,6 +1544,7 @@ export default function EventScreen() {
         console.warn('[loadPhotos] second attempt failed:', e2);
         // The simple refresh: no connection → the photos shown stay, no pop-up.
         // (A message from the server — removed, expired — still shows, above.)
+        reloadPendingRef.current = false; // G2 #12: the list did not change
         if (!quiet) showAlert('Error', 'Could not load photos. Check your connection.');
         setLoading(false);
       }
@@ -2463,8 +2485,11 @@ export default function EventScreen() {
       // later, by which point "this date" means nothing. The wording also
       // differs from the gallery picker's on purpose — "from 13 Oct" and "you
       // selected" describe genuinely different things.
+      // G2 #2 (2026-12-13, the user: "Yes"): the PICKED day, by the phone's own
+      // clock — abroad in the evening India's clock already shows the next day.
+      // (A label for the day chosen, not a photo's date: P4 untouched.)
       const dateLabel = new Date(_bgDate).toLocaleDateString('en-IN', {
-        day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata',
+        day: 'numeric', month: 'short',
       });
       let summary: string;
       if (results.length === 0 && preSkipped > 0) {
@@ -2615,8 +2640,12 @@ export default function EventScreen() {
                 value: new Date(),
                 mode: 'date',
                 maximumDate: new Date(),
-                onChange: (_event: any, date?: Date) => {
-                  if (date) openPhotoSelectModal(date);
+                // G2 #1 (2026-12-13, the user: "Yes"): Cancel does nothing. The
+                // calendar hands back today's date on Cancel too, so only a real
+                // pick ('set') opens the list — as Extend expiry does (event-detail.tsx).
+                onChange: (event: any, date?: Date) => {
+                  if (event?.type !== 'set' || !date) return;
+                  openPhotoSelectModal(date);
                 },
               });
             } else {
@@ -2702,6 +2731,7 @@ export default function EventScreen() {
       setBusy: setDeletingPhoto,
       onDeleted: (_mode, skipped) => {
           if (skipped.includes(id)) return; // not deleted: it stays on screen
+          justDeletedIdRef.current = id; // G2 #12: this list change is the delete, not a reload
           const currentIdx = lightboxIndex;
           // Count the photos the full-screen view goes through, not the whole
           // section: with My Uploads on there are fewer, and after the last of
@@ -3144,7 +3174,7 @@ export default function EventScreen() {
     // when the old items would pair with the new row positions.
     listDataRef.current = items;
     return { listData: items, stickyIndices: sticky, orderedMain, orderedOther: otherList };
-  }, [photos, otherPhotos, selectMode, deleteMode, daysLeft, totalPhotos, loading, userMobile, isAdmin, sortOrder, groupByDate, myUploadsFilter, photographersPhotos, reportMarks]);
+  }, [photos, otherPhotos, selectMode, deleteMode, daysLeft, totalPhotos, loading, userMobile, isAdmin, sortOrder, groupByDate, myUploadsFilter, photographersPhotos, reportMarks, ownerPhone]); // ownerPhone: G2 #3
 
   // A photo that becomes reported while it is ticked in delete mode is hidden
   // from the list, so it must not stay ticked: the whole delete would be refused.
@@ -3159,6 +3189,26 @@ export default function EventScreen() {
   const lightboxPhotos = lightboxSection === 'main' ? (orderedMain ?? photos) : (orderedOther ?? otherPhotos);
 
   useEffect(() => { lightboxPhotosRef.current = lightboxPhotos; }, [lightboxPhotos]);
+
+  // G2 #12: the reloaded photos have arrived — back to the same photo, or close.
+  // Keyed to the PHOTOS themselves (not the ordered list, which is rebuilt when
+  // badges change while the reload is still on its way).
+  useEffect(() => {
+    const deleted = justDeletedIdRef.current;
+    justDeletedIdRef.current = null;
+    // A single delete in the viewer changed the list (it moves on by itself) —
+    // not the reload's arrival; keep waiting for that.
+    if (!reloadPendingRef.current || deleted) return;
+    reloadPendingRef.current = false;
+    const keep = prevShownIdRef.current;
+    if (!keep) return;
+    const at = lightboxPhotos.findIndex(p => p.id === keep);
+    if (at >= 0) setLightboxIndex(at);
+    else setLightboxVisible(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photos, otherPhotos]);
+  // After every finished screen: what was shown on it (read by the effect above).
+  useEffect(() => { prevShownIdRef.current = shownPhotoIdRef.current; });
 
   // ── Image addresses for what is about to be shown (plan C) ──────────────
   // The grid: the rows on screen plus a few screens ahead, whenever the
@@ -3394,7 +3444,7 @@ export default function EventScreen() {
             </View>
             <View style={styles.eventHeaderBody}>
               <Text style={styles.eventName}>{params.name || 'Event'}</Text>
-              {params.joinCode ? <Text style={styles.eventCode}>Event Code: {params.joinCode}</Text> : null}
+              {joinCode ? <Text style={styles.eventCode}>Event Code: {joinCode}</Text> : null}
               {expiresAt && (
                 <Text style={styles.eventMeta}>
                   Event expires {formatDate(expiresAt)}
@@ -3662,6 +3712,7 @@ export default function EventScreen() {
   }
 
   const currentPhoto = lightboxPhotos[lightboxIndex];
+  shownPhotoIdRef.current = lightboxVisible && currentPhoto ? currentPhoto.id : null; // G2 #12
   const currentUrls = currentPhoto ? photoUrls[currentPhoto.id] : null;
   const lightboxImageUrl = currentUrls?.displayUrl ?? currentUrls?.url ?? null;
 
@@ -4320,9 +4371,10 @@ export default function EventScreen() {
               <TouchableOpacity onPress={async () => {
                 await clearAllUploadNotifications(slug);
                 setNotifications([]);
-                if (userMobile) {
-                  await deleteAllServerNotifications(slug);
-                  setServerNotifications([]);
+                // G2 #23: the server's notices go only when the server confirms.
+                if (userMobile && serverNotifications.length > 0) {
+                  if (await deleteAllServerNotifications(slug)) setServerNotifications([]);
+                  else showAlert("Couldn't clear", 'Please check your connection and try again.');
                 }
                 setHasUnread(false);
               }} style={{ marginRight: 12 }}>
@@ -4356,7 +4408,10 @@ export default function EventScreen() {
                         <TouchableOpacity
                           style={{ backgroundColor: '#E53E3E', justifyContent: 'center', alignItems: 'center', width: 80, borderRadius: 12, marginLeft: 8 }}
                           onPress={async () => {
-                            if (userMobile) await deleteServerNotification(n.id, slug);
+                            if (userMobile && !(await deleteServerNotification(n.id, slug))) {
+                              showAlert("Couldn't clear", 'Please check your connection and try again.');
+                              return;
+                            }
                             setServerNotifications(prev => prev.filter(x => x.id !== n.id));
                           }}
                         >
@@ -4369,13 +4424,16 @@ export default function EventScreen() {
                           {/* Left-aligned (2026-12-07, the user: "The justified text is not looking nice" → "Yes"; was justified earlier the same day). */}
                           <Text style={{ color: '#fff', fontSize: 14, fontWeight: '600', marginBottom: 4, flex: 1, textAlign: 'left' }}>{n.message}</Text>
                           <TouchableOpacity onPress={async () => {
-                            if (userMobile) await deleteServerNotification(n.id, slug);
+                            if (userMobile && !(await deleteServerNotification(n.id, slug))) {
+                              showAlert("Couldn't clear", 'Please check your connection and try again.');
+                              return;
+                            }
                             setServerNotifications(prev => prev.filter(x => x.id !== n.id));
                           }} style={{ marginLeft: 8, paddingLeft: 16 }}>
                             <Text style={styles.skippedClose}>×</Text>
                           </TouchableOpacity>
                         </View>
-                        <Text style={{ color: '#888780', fontSize: 12, marginBottom: n.photo_id || isReportNotice(n.type) ? 10 : 0 }}>{new Date(n.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })} · {new Date(n.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</Text>
+                        <Text style={{ color: '#888780', fontSize: 12, marginBottom: n.photo_id || isReportNotice(n.type) ? 10 : 0 }}>{new Date(n.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })} · {new Date(n.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST</Text>
                         {/* ⭐ Report notifications (2026-11-30): their own link, never
                             "View photos" (its viewer says "Higher quality version
                             saved"). Greyed when the ⚙️ menu is off too (S3). */}
@@ -4481,7 +4539,8 @@ export default function EventScreen() {
                   <View style={styles.notifCard}>
                     <View style={styles.notifCardHeader}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.notifCardDate}>{dateStr} · {timeStr}</Text>
+                        {/* "IST" (G2 #32, 2026-12-13): India's clock, said so — read abroad too. */}
+                        <Text style={styles.notifCardDate}>{dateStr} · {timeStr} IST</Text>
                         {(() => {
                           const total = (item.photosAdded ?? 0) + (item.duplicatesSkipped ?? 0) + (item.upgradesFound ?? 0) + (item.failedCount ?? 0) + (item.preSkipped ?? 0) + removedInEntry;
                           const label = item.source === 'by_date' ? 'Upload by date' : 'Manual upload';
@@ -4562,6 +4621,8 @@ export default function EventScreen() {
             />
           )}
         </View>
+        {/* G2 #23: the bell is its own panel — its "Couldn't clear" pop-up is drawn here, on top of it. */}
+        {notificationsVisible && alertOverlay}
         </GestureHandlerRootView>
       </Modal>
 

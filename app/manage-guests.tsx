@@ -89,7 +89,10 @@ export default function ManageGuestsScreen() {
     const phone = params.userMobile || params.adminPhone;
     if (!phone) return;
     if (!silent) setLoading(true);
-    setError(null);
+    // G2 #20 (2026-12-13, the user: "Yes"): a QUIET refresh (back from a guest's
+    // photos) that fails keeps the list on screen, like the Event screen's quiet
+    // refresh. [Was: the list was replaced by "Network error".]
+    if (!silent) setError(null);
     try {
       const result = await listJoinedGuestsForUser(params.slug, phone);
       if (result.guests) {
@@ -127,11 +130,11 @@ export default function ManageGuestsScreen() {
             setContactMap(map);
           }
         } catch {}
-      } else {
+      } else if (!silent) {
         setError(result.error ?? 'Could not load guests.');
       }
     } catch {
-      setError('Network error. Please try again.');
+      if (!silent) setError('Network error. Please try again.');
     } finally {
       setLoading(false);
     }

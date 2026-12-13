@@ -79,7 +79,9 @@ export function askAndDeletePhotos(opts: DeleteRequest): void {
         else showAlert(...notDeletedText(notDeleted));
       }
     } catch {
-      showAlert('Something went wrong', 'Please try again.');
+      // G2 #8 (2026-12-13, the user: "Yes"): no answer within 20 s — the server
+      // may still have done it, so never "failed"; the refresh below shows it.
+      showAlert("Couldn't confirm", 'Please check your connection and pull down to refresh.');
     } finally {
       setBusy?.(false);
       afterAnswer?.();

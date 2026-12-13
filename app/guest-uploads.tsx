@@ -62,6 +62,8 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GAP = GRID_GAP;
 const THUMB_SIZE = GRID_THUMB_SIZE;
 const JPG_LIMIT = 40;
+// G2 #13 (2026-12-13): the list could not be read (shown with Try again).
+const LOAD_FAILED = "Couldn't load. Please check your connection.";
 // Plan C: a row counts as "on screen" as soon as any of it shows.
 const VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 1, minimumViewTime: 100 };
 
@@ -380,6 +382,13 @@ export default function GuestUploadsScreen() {
       perfView.open('gu'); // ⏱ PERF
       const data = await getEventPhotos(eventSlug, adminPhone);
       perfView.listLoaded(); // ⏱ PERF
+      // G2 #13 (2026-12-13, the user: "Yes"): an error answer is not an empty
+      // list — say it could not load, with Try again. [Was: "No photos uploaded yet."]
+      if (!data || data.error || !Array.isArray(data.photos)) {
+        // The server's own reason when it gave one (removed, expired…); else the connection line.
+        setError(typeof data?.error === 'string' && data.error ? data.error : LOAD_FAILED);
+        return 0;
+      }
       // For the Admin-after-expiry rule below (the server refuses anyway).
       setEventExpired(!!(data?.event?.expires_at && new Date(data.event.expires_at) < new Date()));
       const pp = data?.event?.photographers_photos === true;
@@ -428,7 +437,7 @@ export default function GuestUploadsScreen() {
       setPhotos(items);
       return items.length;
     } catch {
-      setError('Failed to load photos.');
+      setError(LOAD_FAILED);
       return 0;
     } finally {
       setLoading(false);
@@ -1374,7 +1383,7 @@ export default function GuestUploadsScreen() {
           <View style={styles.centerBox}>
             <Text style={styles.errorText}>{error}</Text>
             <TouchableOpacity onPress={() => fetchPhotos()} style={styles.retryBtn}>
-              <Text style={styles.retryBtnText}>Retry</Text>
+              <Text style={styles.retryBtnText}>Try again</Text>
             </TouchableOpacity>
           </View>
         ) : photos.length === 0 ? (

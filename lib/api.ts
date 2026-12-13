@@ -88,6 +88,39 @@ function makeTimeout(ms: number) {
   return { signal: controller.signal, controller, clear: () => clearTimeout(id) };
 }
 
+// ⭐ 2026-12-13 (overnight list G2, the user: "Yes" — #5, #6, #14, #15): with no
+// connection a request used to BREAK OFF (throw), and the Organiser screens had
+// no catch, so a spinner never stopped and nothing was said. These calls now
+// always come back with an answer the screen already knows how to show:
+// { error } (+ noAnswer: true, so a screen can word it its own way).
+// The Organiser actions wait 10 s (the user: "15 seconds is too long to wait");
+// the shared 15 s of post/get stays for everything else, uploads included.
+export const NO_CONNECTION = "Couldn't connect. Please check your connection and try again.";
+const ORGANISER_MS = 10000;
+// G2 #11 (2026-12-13, the user: "Yes"): true when a request got NO answer at
+// all (no signal, or our time limit ran out) — as opposed to the server
+// answering with a reason. Sign-in uses it so a lost connection is no longer
+// shown as "The OTP you entered is incorrect".
+export function isNoConnection(err: unknown): boolean {
+  const e = err as { name?: string; message?: string } | null;
+  if (!e) return false;
+  if (e.name === 'AbortError' || e instanceof TypeError) return true;
+  return /network request failed|failed to fetch|network error/i.test(e.message ?? '');
+}
+// The server's own words when WhatsApp itself failed (otp/send/route.ts).
+export const WHATSAPP_SEND_FAILED = 'Failed to send WhatsApp message.';
+/** The message for a code that could not be SENT (sign-in + the Organiser
+ *  password pop-up): no connection / WhatsApp failed / anything else. */
+export function codeSendProblem(err: unknown, fallback: string): string {
+  if (isNoConnection(err)) return NO_CONNECTION;
+  if ((err as { message?: string } | null)?.message === WHATSAPP_SEND_FAILED) return "Couldn't send the code on WhatsApp. Please try again in a moment.";
+  return fallback;
+}
+
+async function orNoConnection<T>(request: Promise<T>, offline = NO_CONNECTION): Promise<T | { error: string; noAnswer: true }> {
+  try { return await request; } catch { return { error: offline, noAnswer: true }; }
+}
+
 // `external` lets a CALLER cancel a request that is already in flight — the
 // Cancel button on the ZIP dialog. It is separate from the timeout: either
 // one aborting is enough, so the caller's signal is wired to the timeout's
@@ -159,19 +192,30 @@ async function getWithStatus(path: string): Promise<{ status: number; data: any 
   }
 }
 
-async function del(path: string, body: object) {
-  const tripT0 = Date.now(); // ⏱ TRIP LOG
-  let res: Response;
+// ⭐ 2026-12-13 (overnight list G2 #8, the user: "Yes"): a delete waits at most
+// `ms` (20 s by default; Android never gave up on a stalled line before). It still
+// breaks off (throws) when there is no answer — every caller already catches that.
+// `null` = no time limit, as before (Delete Account and the Review login delete:
+// not part of this change).
+async function del(path: string, body: object, ms: number | null = 20000) {
+  const limit = ms === null ? null : makeTimeout(ms);
   try {
-    res = await fetch(`${API_BASE_URL}${path}`, {
-      method: 'DELETE',
-      headers: await authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    });
-  } catch (e) { tripCall(path, 'DELETE', tripT0, null, e); throw e; }
-  tripCall(path, 'DELETE', tripT0, res.status);
-  await handleUnauthorised(res);
-  return readAnswer(res, (body as { organiserPassword?: unknown }).organiserPassword);
+    const tripT0 = Date.now(); // ⏱ TRIP LOG
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE_URL}${path}`, {
+        method: 'DELETE',
+        headers: await authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+        ...(limit ? { signal: limit.signal } : {}),
+      });
+    } catch (e) { tripCall(path, 'DELETE', tripT0, null, e); throw e; }
+    tripCall(path, 'DELETE', tripT0, res.status);
+    await handleUnauthorised(res);
+    return await readAnswer(res, (body as { organiserPassword?: unknown }).organiserPassword);
+  } finally {
+    limit?.clear();
+  }
 }
 
 // Organiser API
@@ -292,19 +336,20 @@ export async function checkUserStatus(phone: string): Promise<{ active: boolean 
   return get('/api/native/users/status');
 }
 
+// The Organisers list (master only): 10 s, always an answer (G2 #15).
 export async function listWhitelist(phone: string, password: string): Promise<{ phones?: { phone: string; added_at: string }[]; error?: string }> {
-  return get('/api/native/whitelist', {
+  return orNoConnection(get('/api/native/whitelist', {
     'x-organiser-phone': phone,
     'x-organiser-password': password,
-  });
+  }, ORGANISER_MS));
 }
 
 export async function addToWhitelist(callerPhone: string, password: string, newPhone: string): Promise<{ success?: boolean; error?: string }> {
-  return post('/api/native/whitelist', { callerPhone, password, newPhone });
+  return orNoConnection(post('/api/native/whitelist', { callerPhone, password, newPhone }, ORGANISER_MS));
 }
 
 export async function removeFromWhitelist(callerPhone: string, password: string, targetPhone: string): Promise<{ success?: boolean; error?: string }> {
-  return del(`/api/native/whitelist/${targetPhone}`, { callerPhone, password });
+  return orNoConnection(del(`/api/native/whitelist/${targetPhone}`, { callerPhone, password }, ORGANISER_MS));
 }
 
 // ⭐ 2026-12-13 THE REVIEW LOGIN PAGE (master only; the user: "Yes to all", part 5).
@@ -321,7 +366,7 @@ export async function reviewLoginAction(phone: string, password: string, action:
   return post('/api/native/review-login', { callerPhone: phone, password, action });
 }
 export async function deleteReviewEvent(slug: string, phone: string, password: string): Promise<{ success?: boolean; error?: string }> {
-  return del(`/api/native/review-login/events/${encodeURIComponent(slug)}`, { callerPhone: phone, password });
+  return del(`/api/native/review-login/events/${encodeURIComponent(slug)}`, { callerPhone: phone, password }, null);
 }
 
 export async function listEvents(organiserPhone: string, organiserPassword: string) {
@@ -351,26 +396,34 @@ export async function createEvent(organiserPhone: string, organiserPassword: str
 }
 
 export async function extendEvent(slug: string, organiserPhone: string, organiserPassword: string, newExpiresAt: string) {
-  return post(`/api/native/events/${slug}/extend`, { organiserPhone, organiserPassword, newExpiresAt });
+  return orNoConnection(post(`/api/native/events/${slug}/extend`, { organiserPhone, organiserPassword, newExpiresAt }, ORGANISER_MS));
 }
 
+// G2 #6 (the user: "Yes" — 20 s, "60 seconds is too long"): the server may still
+// finish deleting after the phone stops waiting, so it never says "failed".
+export const DELETE_EVENT_NO_ANSWER = "Couldn't confirm the delete. Please check your connection, then open My Events — if the event is gone, it was deleted.";
 export async function deleteEvent(slug: string, organiserPhone: string, organiserPassword: string) {
-  return del(`/api/native/events/${slug}`, { organiserPhone, organiserPassword });
+  return orNoConnection(del(`/api/native/events/${slug}`, { organiserPhone, organiserPassword }, 20000), DELETE_EVENT_NO_ANSWER);
 }
 
 export async function joinEventUser(slug: string, name: string, mobile: string, deviceId: string) {
   return post(`/api/native/events/${slug}/join-user`, { name, mobile, deviceId });
 }
 
+// G2 #7 (the user: "Yes"): at most 10 s — "Your events" waited forever on a
+// stalled line. No answer still means "keep it" (never drop an event on a doubt).
 export async function checkEventExists(slug: string): Promise<boolean> {
+  const { signal, clear } = makeTimeout(ORGANISER_MS);
   try {
-    const res = await fetch(`${API_BASE_URL}/api/native/events/${encodeURIComponent(slug)}`, { headers: await authHeaders() });
+    const res = await fetch(`${API_BASE_URL}/api/native/events/${encodeURIComponent(slug)}`, { headers: await authHeaders(), signal });
     return res.status !== 404; // only a real "not found" drops the event; a server error must not
   } catch { return true; } // assume exists on network error — don't delete from cache
+  finally { clear(); }
 }
 
-export async function checkAdminStatus(slug: string, phone: string): Promise<{ isAdmin: boolean; role?: string }> {
-  return post(`/api/native/events/${slug}/check-admin`, { phone });
+// `ms`: "Your events" passes 10 s (G2 #7); the Event screen keeps the usual 15 s.
+export async function checkAdminStatus(slug: string, phone: string, ms = 15000): Promise<{ isAdmin: boolean; role?: string }> {
+  return post(`/api/native/events/${slug}/check-admin`, { phone }, ms);
 }
 
 // Photo endpoints
@@ -582,19 +635,20 @@ export async function getZipOrder(slug: string, photoIds: string[], signal?: Abo
 }
 
 // Co-admin API
+// Admins + Allowed Guests (Manage Event): 10 s, always an answer (G2 #14).
 export async function listCoadmins(slug: string, organiserPhone: string, organiserPassword: string): Promise<{ coadmins?: { phone: string; name: string | null; added_at: string }[]; error?: string }> {
-  return get(`/api/native/events/${slug}/coadmins`, {
+  return orNoConnection(get(`/api/native/events/${slug}/coadmins`, {
     'x-organiser-phone': organiserPhone,
     'x-organiser-password': organiserPassword,
-  });
+  }, ORGANISER_MS));
 }
 
 export async function addCoadmin(slug: string, organiserPhone: string, organiserPassword: string, phone: string, name?: string) {
-  return post(`/api/native/events/${slug}/coadmins`, { organiserPhone, organiserPassword, phone, name });
+  return orNoConnection(post(`/api/native/events/${slug}/coadmins`, { organiserPhone, organiserPassword, phone, name }, ORGANISER_MS));
 }
 
 export async function removeCoadmin(slug: string, organiserPhone: string, organiserPassword: string, phone: string) {
-  return del(`/api/native/events/${slug}/coadmins`, { organiserPhone, organiserPassword, phone });
+  return orNoConnection(del(`/api/native/events/${slug}/coadmins`, { organiserPhone, organiserPassword, phone }, ORGANISER_MS));
 }
 
 export async function lookupUsers(phones: string[]): Promise<{ registered: string[]; users: { phone: string; name: string }[] }> {
@@ -700,18 +754,18 @@ export async function verifyOtp(phone: string, code: string): Promise<void> {
 
 // Allowed guests API
 export async function listAllowedGuests(slug: string, organiserPhone: string, organiserPassword: string): Promise<{ guests?: { phone: string; name: string | null; appName: string | null; added_at: string; photo_count: number }[]; error?: string }> {
-  return get(`/api/native/events/${slug}/allowed-guests`, {
+  return orNoConnection(get(`/api/native/events/${slug}/allowed-guests`, {
     'x-organiser-phone': organiserPhone,
     'x-organiser-password': organiserPassword,
-  });
+  }, ORGANISER_MS));
 }
 
 export async function addAllowedGuests(slug: string, organiserPhone: string, organiserPassword: string, guests: { phone: string; name?: string }[]) {
-  return post(`/api/native/events/${slug}/allowed-guests`, { organiserPhone, organiserPassword, guests });
+  return orNoConnection(post(`/api/native/events/${slug}/allowed-guests`, { organiserPhone, organiserPassword, guests }, ORGANISER_MS));
 }
 
 export async function removeAllowedGuest(slug: string, organiserPhone: string, organiserPassword: string, phone: string) {
-  return del(`/api/native/events/${slug}/allowed-guests`, { organiserPhone, organiserPassword, phone });
+  return orNoConnection(del(`/api/native/events/${slug}/allowed-guests`, { organiserPhone, organiserPassword, phone }, ORGANISER_MS));
 }
 
 export async function clearAllowedGuests(slug: string, organiserPhone: string, organiserPassword: string) {
@@ -778,12 +832,22 @@ export async function joinEvent(joinCode: string, phone?: string) {
 }
 
 export async function updateEventSettings(slug: string, organiserPhone: string, organiserPassword: string, settings: { allowGuestDelete?: boolean; isClosed?: boolean; closeMode?: 'keep' | 'fresh'; viewOnly?: boolean; findMyPhotosEnabled?: boolean; showAllPhotos?: boolean }) {
-  const res = await fetch(`${API_BASE_URL}/api/native/events/${slug}/settings`, {
-    method: 'PATCH',
-    headers: await authHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ organiserPhone, organiserPassword, ...settings }),
-  });
-  return readAnswer(res, organiserPassword);
+  // G2 #5 (the user: "Yes but make it 10 seconds"): the switch's spinner used to
+  // spin until the Organiser left; now 10 s, then "Couldn't save…".
+  const { signal, clear } = makeTimeout(ORGANISER_MS);
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/native/events/${slug}/settings`, {
+      method: 'PATCH',
+      headers: await authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ organiserPhone, organiserPassword, ...settings }),
+      signal,
+    });
+    return await readAnswer(res, organiserPassword);
+  } catch {
+    return { error: "Couldn't save. Please check your connection and try again.", noAnswer: true };
+  } finally {
+    clear();
+  }
 }
 
 // ⭐ ONE CHUNK of the face search (2026-11-01): pass `after` = the previous
@@ -875,7 +939,7 @@ export async function getFindMyPhotosStatus(slug: string): Promise<FindMyPhotosS
 }
 
 export async function deleteAccount(phone: string): Promise<{ success?: boolean; error?: string }> {
-  return del('/api/native/users/delete', { phone });
+  return del('/api/native/users/delete', { phone }, null);
 }
 
 // Notifications API
@@ -913,27 +977,40 @@ export async function markServerNotificationsRead(slug: string): Promise<void> {
   }
 }
 
-export async function deleteServerNotification(id: string, slug: string): Promise<void> {
+// G2 #23 (2026-12-13, the user: "Yes"): true only when the server confirmed it;
+// offline the bell keeps the notice and says "Couldn't clear…" (it used to vanish
+// from the screen and come back the next time). 10 s at most.
+export async function deleteServerNotification(id: string, slug: string): Promise<boolean> {
+  const { signal, clear } = makeTimeout(ORGANISER_MS);
   try {
-    await fetch(`${API_BASE_URL}/api/native/notifications`, {
+    const res = await fetch(`${API_BASE_URL}/api/native/notifications`, {
       method: 'DELETE',
       headers: await authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ id, event_slug: slug }),
+      signal,
     });
+    return res.ok;
   } catch {
-    // best-effort
+    return false;
+  } finally {
+    clear();
   }
 }
 
-export async function deleteAllServerNotifications(slug: string): Promise<void> {
+export async function deleteAllServerNotifications(slug: string): Promise<boolean> {
+  const { signal, clear } = makeTimeout(ORGANISER_MS);
   try {
-    await fetch(`${API_BASE_URL}/api/native/notifications`, {
+    const res = await fetch(`${API_BASE_URL}/api/native/notifications`, {
       method: 'DELETE',
       headers: await authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ event_slug: slug }),
+      signal,
     });
+    return res.ok;
   } catch {
-    // best-effort
+    return false;
+  } finally {
+    clear();
   }
 }
 

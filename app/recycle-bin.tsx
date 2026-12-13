@@ -200,15 +200,29 @@ export default function RecycleBinScreen() {
   // effect now depends on the event only; showAlert is read through a ref.
   const showAlertRef = useRef(showAlert);
   showAlertRef.current = showAlert;
+  // G2 #13 (2026-12-13, the user: "Yes"): the bin could not be read — say so
+  // with Try again instead of "Your Recycle bin is empty" (a guest could think
+  // their photos were gone). [Was: a pop-up, then the empty bin.]
+  // The server's own reason when it gave one; else the connection line. A
+  // refresh that fails while photos are already shown keeps them and says so
+  // in a pop-up, as before (independent review, 2026-12-13).
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const shownCountRef = useRef(0);
+  shownCountRef.current = photos.length;
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
+    const failed = (why: string) => {
+      if (shownCountRef.current > 0) showAlertRef.current("Couldn't load", why);
+      else setLoadError(why);
+    };
     try {
       const data = await getRecycleBin(slug);
-      if (data?.error) { showAlertRef.current('Error', data.error); return; }
-      setPhotos(data?.photos ?? []);
+      if (data?.error || !Array.isArray(data?.photos)) { failed(typeof data?.error === 'string' && data.error ? data.error : "Couldn't load. Please check your connection."); return; }
+      setPhotos(data.photos);
       setCanRestore(data?.canRestore !== false);
     } catch {
-      showAlertRef.current('Something went wrong', 'Please try again.');
+      failed("Couldn't load. Please check your connection.");
     } finally {
       setLoading(false);
     }
@@ -404,6 +418,13 @@ export default function RecycleBinScreen() {
 
       {loading ? (
         <ActivityIndicator color={Colors.accent} style={{ marginTop: 40 }} />
+      ) : loadError && photos.length === 0 ? (
+        <View style={styles.empty}>
+          <Text style={styles.emptyTitle}>{loadError}</Text>
+          <TouchableOpacity onPress={() => { void load(); }} style={{ marginTop: 12 }}>
+            <Text style={{ color: Colors.accent, fontSize: 15, fontWeight: '600' }}>Try again</Text>
+          </TouchableOpacity>
+        </View>
       ) : photos.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyTitle}>Your Recycle bin is empty</Text>

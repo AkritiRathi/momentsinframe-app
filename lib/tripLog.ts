@@ -304,6 +304,9 @@ function start(): void {
     });
     AppState.addEventListener('change', (s) => {
       if (s === 'active') { void sendNow(true); return; }
+      // G2 #36 (2026-12-13, the user: "Yes"): an iPhone's brief 'inactive' moment
+      // (Control Centre, a banner) is NOT leaving the app — only real background counts.
+      if (s !== 'background') return;
       lastBackgroundAt = Date.now();                                  // fix 6
       // Keep them before the app sleeps, then try ONE quick send (fix 5,
       // 2026-12-12, the user: "I agree with all"). If the phone stops it, the
@@ -328,7 +331,7 @@ export function tripLine(input: TripInput): void {
     seq += 1;
     pending.push({
       id: randomId(), seq, at: Date.now(), tz: -new Date().getTimezoneOffset(),
-      net, st: AppState.currentState === 'active' ? 'active' : 'background',
+      net, st: AppState.currentState === 'background' ? 'background' : 'active', // G2 #36
       kind: input.kind, op: input.op ?? null, scr: input.scr ?? (currentScreen || null),
       ev: input.ev ? String(input.ev).slice(0, 8) : null, code: input.code ?? null,
       n, fail: !!input.fail,
@@ -382,7 +385,8 @@ export async function clearTripLog(): Promise<void> {
 
 // Fixed words of the server's addresses. Any other part (an event code, a
 // photo id, a slug) becomes [x]; anything after ? is dropped.
-const FIXED = new Set(('allowed-guests api change-password check check-admin coadmins cron decision delete download download-photo download-url download-zip e email event-count events exists extend face-scan find-my-photos find-my-photos-status guests join join-user joined-guests login logout lookup my-events name native notifications organiser otp photo-urls photos prepare-zip privacy purge-notifications recycle-bin register reports reset-password send settings setup status terms upload upload-timing upload-url users verify webhook whatsapp whitelist zip-email zip-order').split(' '));
+// + review-login (G2 #40, 2026-12-13, the user: "Yes"): the master's Review login calls showed as [x].
+const FIXED = new Set(('allowed-guests api change-password check check-admin coadmins cron decision delete download download-photo download-url download-zip e email event-count events exists extend face-scan find-my-photos find-my-photos-status guests join join-user joined-guests login logout lookup my-events name native notifications organiser otp photo-urls photos prepare-zip privacy purge-notifications recycle-bin register reports reset-password review-login send settings setup status terms upload upload-timing upload-url users verify webhook whatsapp whitelist zip-email zip-order').split(' '));
 
 /** A server address → its pattern, e.g. "/api/native/events/ab12cd/photos?x=1" → "/api/native/events/[x]/photos". */
 export function routePattern(address: string): string {

@@ -14,6 +14,7 @@ import { showPermissionDeniedAlert, shouldShowDeniedAlert } from '../../lib/prim
 import { useAppPermission } from '../../lib/permissions';
 import { joinEvent, organiserLogin, extendEvent, deleteEvent, listCoadmins, addCoadmin, removeCoadmin, updateEventSettings, listAllowedGuests, addAllowedGuests, removeAllowedGuest, listJoinedGuestsForUser, setGuestBlocked, getFindMyPhotosStatus, getReportedCount, FindMyPhotosStatus } from '../../lib/api';
 import { Colors } from '../../constants/colors';
+import { eventEndText } from '../../lib/eventEndDate';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
 import SearchBox from '../../components/SearchBox';
@@ -88,6 +89,10 @@ export default function EventDetailScreen() {
   const [settingsUpdating, setSettingsUpdating] = useState(false);
   const [coadmins, setCoadmins] = useState<Coadmin[]>([]);
   const [coadminsLoading, setCoadminsLoading] = useState(true);
+  // G2 #14 (2026-12-13, the user: "yes"): the list could not be read — say so
+  // with Try again, never "No Admins added yet." / "No guests added yet."
+  const [coadminsFailed, setCoadminsFailed] = useState(false);
+  const [allowedGuestsFailed, setAllowedGuestsFailed] = useState(false);
   const [addingCoadmin, setAddingCoadmin] = useState(false);
   const [showCoadminPanel, setShowCoadminPanel] = useState(false);
   const [allowedGuests, setAllowedGuests] = useState<AllowedGuest[]>([]);
@@ -183,8 +188,10 @@ export default function EventDetailScreen() {
     if (!pw) { openOrganiserLoginExpired(router); return; }
     if (!params.organiserPhone) return;
     setCoadminsLoading(true);
+    setCoadminsFailed(false);
     try {
       const result = await listCoadmins(params.slug, params.organiserPhone, pw);
+      if (!result.coadmins) setCoadminsFailed(true);
       if (result.coadmins) {
         setCoadmins(result.coadmins);
         try {
@@ -227,11 +234,14 @@ export default function EventDetailScreen() {
     if (!pw) { openOrganiserLoginExpired(router); return; }
     if (!params.organiserPhone) return;
     setAllowedGuestsLoading(true);
+    setAllowedGuestsFailed(false);
     try {
       const [allowedResult, joinedResult] = await Promise.all([
         listAllowedGuests(params.slug, params.organiserPhone, pw),
-        listJoinedGuestsForUser(params.slug, params.organiserPhone),
+        // A failed read of the guest list only leaves the names / counts out.
+        listJoinedGuestsForUser(params.slug, params.organiserPhone).catch(() => ({} as Awaited<ReturnType<typeof listJoinedGuestsForUser>>)),
       ]);
+      if (!allowedResult.guests) setAllowedGuestsFailed(true);
       if (joinedResult.guests) {
         // Built exactly as loadJoinedGuests builds it: UserProfile has no
         // `name` field, so reading one gave the Organiser an empty name.
@@ -631,7 +641,8 @@ export default function EventDetailScreen() {
     setDeleteLoading(false);
     setDeleteStep(null);
     if (result.error) {
-      showAlert('Error', result.error);
+      // G2 #6: no answer in 20 s — the server may still be deleting.
+      showAlert('noAnswer' in result && result.noAnswer ? "Couldn't confirm" : 'Error', result.error);
     } else {
       router.replace('/(master)/dashboard');
     }
@@ -1010,7 +1021,7 @@ export default function EventDetailScreen() {
         </View>
 
         <Text style={styles.eventName}>{params.name}</Text>
-        <Text style={[styles.eventSub, { marginBottom: 4 }]}>Created: {formatDate(params.created_at)} · Expires: {formatDate(params.expires_at)}</Text>
+        <Text style={[styles.eventSub, { marginBottom: 4 }]}>Created: {formatDate(params.created_at)} · Expires: {eventEndText(params.expires_at)}</Text>
         <Text style={styles.eventSub}>
           {params.photo_count} {Number(params.photo_count) === 1 ? 'photo' : 'photos'} · {formatStorage(parseInt(params.total_size_bytes ?? '0', 10))} · Event Code: <Text style={styles.codeHighlight}>{params.join_code}</Text>
         </Text>
@@ -1263,6 +1274,10 @@ export default function EventDetailScreen() {
           <ScrollView contentContainerStyle={styles.panelScroll}>
             {coadminsLoading ? (
               <ActivityIndicator color={Colors.accent} style={{ marginVertical: 20 }} />
+            ) : coadminsFailed && coadmins.length === 0 ? (
+              <TouchableOpacity onPress={() => { void loadCoadmins(); }}>
+                <Text style={styles.emptyText}>Couldn't load. Please check your connection. <Text style={{ color: Colors.accent }}>Try again</Text></Text>
+              </TouchableOpacity>
             ) : coadmins.length === 0 ? (
               <Text style={styles.emptyText}>No Admins added yet.</Text>
             ) : shownCoadmins.length === 0 ? (
@@ -1489,7 +1504,11 @@ export default function EventDetailScreen() {
                       />
                     </View>
                   </View>
-                  {allowedGuests.length === 0
+                  {allowedGuestsFailed && allowedGuests.length === 0
+                    ? <TouchableOpacity onPress={() => { void loadAllowedGuests(); }}>
+                        <Text style={[styles.emptyText, { marginTop: 12 }]}>Couldn't load. Please check your connection. <Text style={{ color: Colors.accent }}>Try again</Text></Text>
+                      </TouchableOpacity>
+                    : allowedGuests.length === 0
                     ? <Text style={[styles.emptyText, { marginTop: 12 }]}>No guests added yet. Add guests to let them in.</Text>
                     : shownAllowed.length === 0 && shownBlockedNotAllowed.length === 0
                     ? <Text style={[styles.emptyText, { marginTop: 12 }]}>No one matches that search.</Text>

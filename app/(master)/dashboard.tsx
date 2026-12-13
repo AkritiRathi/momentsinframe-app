@@ -8,6 +8,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { getOrganiserPassword, saveOrganiserSession, openOrganiserLoginExpired } from '../../lib/auth';
 import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
 import { listEvents, organiserChangePassword, joinEvent } from '../../lib/api';
+import { eventEndText } from '../../lib/eventEndDate';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
@@ -30,9 +31,6 @@ type Event = {
   total_size_bytes: number;
 };
 
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-}
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -184,7 +182,7 @@ export default function DashboardScreen() {
         <View style={styles.metaRow}>
           <View style={styles.metaItem}>
             <Text style={styles.metaLabel}>EXPIRES</Text>
-            <Text style={styles.metaValue}>{formatDate(item.expires_at)}</Text>
+            <Text style={styles.metaValue}>{eventEndText(item.expires_at)}</Text>
           </View>
           <View style={styles.metaItem}>
             <Text style={styles.metaLabel}>PHOTOS</Text>

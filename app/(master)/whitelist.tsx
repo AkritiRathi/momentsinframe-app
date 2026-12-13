@@ -56,6 +56,9 @@ export default function WhitelistScreen() {
     setLoading(true);
     const result = await listWhitelist(phone, pw);
     if (result.phones) setEntries(result.phones);
+    // G2 #15 (2026-12-13, the user: "Yes"): offline the spinner used to stay;
+    // now the list stops loading and says why.
+    else if (result.error) showAlert("Couldn't load the list", result.error);
     setLoading(false);
   }
 

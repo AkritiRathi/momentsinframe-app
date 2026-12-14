@@ -4,7 +4,7 @@ import {
   Platform, BackHandler, AppState, RefreshControl, Alert, Switch,
   StyleProp, ViewStyle,
 } from 'react-native';
-import { NavRow, ExpandRow, SubRow, SettingsHeader, SETTINGS_PAGE_MARGIN, rowStyles } from '../components/SettingsRows';
+import { NavRow, ExpandRow, SubRow, SettingsHeader, SETTINGS_PAGE_MARGIN, rowStyles, CardFooterText } from '../components/SettingsRows';
 import PhotoActionRow from '../components/PhotoActionRow';
 import { FlashList } from '@shopify/flash-list';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
@@ -1114,6 +1114,9 @@ export default function EventScreen() {
   // How many photos the WHOLE event has (server, a number only) — 0 shows
   // "No photos uploaded yet." to everyone in a Complete event photos event.
   const [eventPhotoCount, setEventPhotoCount] = useState<number | null>(null);
+  // 2026-12-15 (#96): a guest's own found photos (server, a number only) for the
+  // header "<all> in Photo Gallery · <n> Your photos". null = not that case.
+  const [myPhotoCount, setMyPhotoCount] = useState<number | null>(null);
   const [menuVisible, setMenuVisible] = useState(false);
   const menuBtnRef = useRef<any>(null);
   const [menuBtnLayout, setMenuBtnLayout] = useState<{ top: number; right: number } | null>(null);
@@ -1489,6 +1492,9 @@ export default function EventScreen() {
           if (data.event.expires_at) setExpiresAt(data.event.expires_at);
           // Also after photos were removed in Reported Photos ("No photos uploaded yet.").
           if (typeof data.event.photo_count === 'number') setEventPhotoCount(data.event.photo_count);
+          // 2026-12-15 (#96): the mode and the count always from the same answer.
+          if (typeof data.event.photo_visibility === 'string') setPhotoVisibility(data.event.photo_visibility);
+          setMyPhotoCount(typeof data.event.my_photo_count === 'number' ? data.event.my_photo_count : null);
           if (mobileAtCallTime && data.event.isBlocked === true) leaveBecauseRemoved();
           if (data.event.role && mobileAtCallTime) {
             setUserRole(data.event.role);
@@ -1626,6 +1632,7 @@ export default function EventScreen() {
         setPhotographersPhotos(data.event.photographers_photos === true);
         setPhotoVisibility(typeof data.event.photo_visibility === 'string' ? data.event.photo_visibility : 'all');
         setEventPhotoCount(typeof data.event.photo_count === 'number' ? data.event.photo_count : null);
+        setMyPhotoCount(typeof data.event.my_photo_count === 'number' ? data.event.my_photo_count : null);
       }
       setLoading(false);
       // Drop addresses made for an older version of a photo (replaced by a
@@ -3122,6 +3129,8 @@ export default function EventScreen() {
   // reason in the hint (RULES D53/D54).
   const ppNotOrganiser = photographersPhotos && userRole !== 'organiser';
   const ppGuest = photographersPhotos && !isAdmin;
+  // 2026-12-15 (#96): this guest is not shown every photo (the header shows other counts).
+  const ppHidden = ppGuest && photoVisibility !== 'all';
   const canDelete = ppNotOrganiser ? false : isAdmin ? !(isEventExpired && isCoadmin) : (allowGuestDelete && !viewOnly);
   const deleteClosedHint = !canDelete
     ? (ppNotOrganiser ? 'Only the Organiser can delete photos in this event.' : isEventExpired ? 'Deletes are closed for this event' : 'The Organiser has turned off deleting for guests.')
@@ -3573,10 +3582,20 @@ export default function EventScreen() {
               {expiresAt && (
                 <Text style={styles.eventMeta}>
                   Event expires {formatDate(expiresAt)}
-                  {total > 0 ? ` · ${total} photo${total !== 1 ? 's' : ''}` : ''}
+                  {/* 2026-12-15 (#96): no photo total here for a guest who is not shown every photo */}
+                  {total > 0 && !ppHidden ? ` · ${total} photo${total !== 1 ? 's' : ''}` : ''}
                 </Text>
               )}
-              {photos.length > 0 && otherPhotos.length > 0 && (
+              {/* 2026-12-15 (#96, the user: "Yes to all"): a guest in a Complete event
+                  photos event who is not shown every photo — found photos: "<all> in
+                  Photo Gallery · <n> Your photos"; no selfie yet: "<all> in Photo
+                  Gallery"; Find My Photos off: no count. */}
+              {ppHidden && photoVisibility !== 'none' && (eventPhotoCount ?? 0) > 0 && (
+                <Text style={styles.eventMetaSub}>
+                  {eventPhotoCount} in Photo Gallery{photoVisibility === 'mine' && myPhotoCount !== null ? ` · ${myPhotoCount} Your photos` : ''}
+                </Text>
+              )}
+              {!ppHidden && photos.length > 0 && otherPhotos.length > 0 && (
                 <Text style={styles.eventMetaSub}>
                   {photos.length} in Photo Gallery · {otherPhotos.length} in Other Photos
                 </Text>
@@ -4295,7 +4314,11 @@ export default function EventScreen() {
           {/* Photographer's photos event (2026-11-11, the user): no order
               choice — the row stays in place, greyed, with the reason. */}
           <View style={photographersPhotos ? { opacity: 0.4 } : undefined} pointerEvents={photographersPhotos ? 'none' : 'auto'}>
-          <ExpandRow label="Photo order" open={photographersPhotos ? false : photoOrderOpen} onToggle={() => setPhotoOrderOpen(o => !o)}>
+          {/* 2026-12-15 (the user: "Yes" ×5): in a Complete event photos event the
+              reason sits INSIDE the same greyed box, under a thin line, like
+              "Allowed Guests (n)" under "Invite only event" (grey, no ›). */}
+          <ExpandRow label="Photo order" open={photographersPhotos ? false : photoOrderOpen} onToggle={() => setPhotoOrderOpen(o => !o)}
+            footer={photographersPhotos ? <CardFooterText label="Shown in file-name order" /> : undefined}>
             {(['asc', 'desc'] as const).map(mode => (
               <SubRow key={mode} label={mode === 'asc' ? 'Oldest first' : 'Newest first'}
                 mark={sortOrder === mode ? 'tick' : 'none'}
@@ -4307,9 +4330,6 @@ export default function EventScreen() {
             ))}
           </ExpandRow>
           </View>
-          {photographersPhotos && (
-            <Text style={[rowStyles.status, { marginHorizontal: SETTINGS_PAGE_MARGIN, marginTop: -4, marginBottom: 8 }]}>Shown in file-name order</Text>
-          )}
 
           {/* ⭐ Reported Photos (2026-11-30): always here, for everyone. */}
           <NavRow label="Reported Photos" onPress={() => openReportedPhotos()} />

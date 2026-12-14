@@ -30,9 +30,12 @@ export default function EventQRScreen() {
     try {
       setSharingPdf(true);
       const qrBase64 = await captureRef(qrPdfRef, { format: 'png', quality: 1.0, result: 'base64' });
+      // 2026-12-15 (#22): the event name is shown as plain text in the PDF, so a
+      // name with < or & cannot break the page.
+      const safeName = String(name ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       const html = `
         <html><body style="margin:0;padding:60px 40px;background:#fff;font-family:sans-serif;text-align:center;">
-          <h2 style="font-size:26px;font-weight:800;margin-bottom:8px;">${name}</h2>
+          <h2 style="font-size:26px;font-weight:800;margin-bottom:8px;">${safeName}</h2>
           <p style="font-size:32px;font-weight:800;letter-spacing:10px;margin:0 0 40px;">${join_code}</p>
           <img src="data:image/png;base64,${qrBase64}" style="width:320px;height:320px;" />
           <p style="margin-top:28px;font-size:13px;color:#888;">Scan the QR code or enter the code above to join the event on MomentsInFrame.</p>

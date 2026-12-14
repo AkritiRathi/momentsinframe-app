@@ -183,9 +183,11 @@ export default function CreateEventScreen() {
                 mode="date"
                 display="default"
                 minimumDate={today}
-                onChange={(_, selected) => {
+                onChange={(event, selected) => {
                   setShowPicker(false);
-                  if (selected) setExpiryDate(selected);
+                  // 2026-12-15 (#21): Cancel hands back the date shown, not a choice —
+                  // keep the earlier date (as Extend expiry does in event-detail.tsx).
+                  if (event.type === 'set' && selected) setExpiryDate(selected);
                 }}
               />
             )}

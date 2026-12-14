@@ -42,8 +42,10 @@ export function NavRow({ label, onPress, style, disabled }: {
 
 // The › turns down when open and back when closed — also when the screen
 // closes it (e.g. reset each time a page opens).
-export function ExpandRow({ label, open, onToggle, children, style }: {
-  label: string; open: boolean; onToggle: () => void; children?: React.ReactNode; style?: StyleProp<ViewStyle>;
+// 2026-12-15 (the user: "Yes" ×5): `footer` — a second line under a thin line
+// inside the same box, like "Allowed Guests (n)" under "Invite only event".
+export function ExpandRow({ label, open, onToggle, children, style, footer }: {
+  label: string; open: boolean; onToggle: () => void; children?: React.ReactNode; style?: StyleProp<ViewStyle>; footer?: React.ReactNode;
 }) {
   const turn = useRef(new Animated.Value(open ? 1 : 0)).current;
   useEffect(() => {
@@ -59,6 +61,7 @@ export function ExpandRow({ label, open, onToggle, children, style }: {
         <Animated.Text style={[rowStyles.arrow, { transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['90deg', '-90deg'] }) }] }]}>›</Animated.Text>
       </TouchableOpacity>
       {open && children}
+      {footer ? <View style={rowStyles.groupFooter}>{footer}</View> : null}
     </View>
   );
 }
@@ -128,6 +131,18 @@ export function SwitchRow({
         }
       </View>
       {footer}
+    </View>
+  );
+}
+
+// 2026-12-15: a plain-text footer line (grey, no ›) — nothing to tap, e.g.
+// "Shown in file-name order" under Photo order in a Complete event photos event.
+export function CardFooterText({ label }: { label: string }) {
+  return (
+    <View style={[rowStyles.footerRow, { marginTop: 0 }]}>
+      <Text style={[rowStyles.footerText, { color: Colors.textMuted }]}>{label}</Text>
+      {/* an invisible › keeps the row exactly as tall as "Allowed Guests (n) ›" (the user, 2026-12-15: "Yes do it") */}
+      <Text style={[rowStyles.arrow, { color: 'transparent' }]}>›</Text>
     </View>
   );
 }
@@ -230,6 +245,7 @@ export const rowStyles = StyleSheet.create({
   infoLead: { fontWeight: '700', color: Colors.accent },
   status: { fontSize: 12, color: Colors.textMuted, marginTop: 2 },
   extraLine: { fontSize: 12, color: Colors.textMuted, marginTop: 4 },
+  groupFooter: { paddingHorizontal: 12, paddingBottom: 12 },
   footerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 0.5, borderTopColor: '#333', marginTop: 12, paddingTop: 10 },
   footerText: { fontSize: 14, fontWeight: '700', color: Colors.accent },
   bulletRow: { flexDirection: 'row', marginTop: 2 },

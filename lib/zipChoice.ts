@@ -91,7 +91,8 @@ export async function chooseZip(o: {
 
   showAlert(
     'How would you like your ZIP?',
-    undefined,
+    // 2026-12-14 (the user: "Yes to all"): every pop-up has a grey line.
+    'Download it to this phone now, or get a download link by email.',
     [
       { text: 'Download on phone', onPress: () => askZip(false) },
       {

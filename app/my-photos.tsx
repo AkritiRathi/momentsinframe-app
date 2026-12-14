@@ -995,7 +995,8 @@ export default function MyPhotosScreen() {
     // ⭐ Always a choice (2026-11-07) — same as the Event screen. Above
     // JPG_LIMIT, JPG asks once more; more than one ZIP → Save as ZIP asks
     // once more, naming how many.
-    showAlert('How would you like to download?', undefined, [
+    // 2026-12-14 (the user: "Yes to all"): heading + grey line, the same as the Event screen.
+    showAlert(`Download ${ids.length} photo${ids.length > 1 ? 's' : ''}`, 'How would you like to download?', [
       {
         text: 'Save as JPG',
         onPress: () => {

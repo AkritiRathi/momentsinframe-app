@@ -93,7 +93,8 @@ export default function ReviewLoginScreen() {
         { text: 'Block', style: 'destructive', onPress: () => runAction('block', 'Blocking…') },
       ]);
     } else {
-      showAlert('Unblock the review number?', undefined, [
+      // 2026-12-14 (the user: "Yes to all"): every pop-up has a heading AND a grey line.
+      showAlert('Unblock the review number?', 'It will be able to sign in again.', [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Unblock', onPress: () => runAction('unblock', 'Unblocking…') },
       ]);
@@ -101,7 +102,7 @@ export default function ReviewLoginScreen() {
   }
 
   function onDelete(slug: string, name: string, photoCount: number) {
-    showAlert(`Delete '${name}'?`, undefined, [
+    showAlert(`Delete '${name}'?`, 'This deletes the event and all its photos.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive', onPress: () => {
@@ -128,7 +129,7 @@ export default function ReviewLoginScreen() {
   }
 
   function onClear(count: number) {
-    showAlert('Clear sign-in history?', undefined, [
+    showAlert('Clear sign-in history?', "This deletes the review number's list of sign-ins.", [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Clear', style: 'destructive', onPress: () => {

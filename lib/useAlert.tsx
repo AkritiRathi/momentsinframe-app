@@ -162,6 +162,22 @@ type AlertConfig = {
   tip?: string;
 };
 
+// ⭐ 2026-12-14 (the user: "Yes to all"): which two buttons go side by side, and
+// which on which side. Exactly 2 buttons; one Cancel-style → it goes LEFT, the
+// choice RIGHT; neither Cancel-style (e.g. "Retry 3" + "OK") → the first (the
+// main) goes RIGHT; both Cancel-style → stacked. A label longer than
+// PAIR_MAX_CHARS does not fit half a phone pop-up on one line (e.g. "Delete
+// permanently") → stacked, choice on top (as before).
+const PAIR_MAX_CHARS = 13;
+function twoSideBySide(buttons: AlertButton[], rowButtons: boolean): { left: AlertButton; right: AlertButton } | null {
+  if (rowButtons || buttons.length !== 2) return null;
+  if (buttons.some(b => (b.text ?? '').length > PAIR_MAX_CHARS)) return null;
+  const cancels = buttons.filter(b => b.style === 'cancel');
+  if (cancels.length === 2) return null;
+  if (cancels.length === 1) return { left: cancels[0], right: buttons.find(b => b.style !== 'cancel')! };
+  return { left: buttons[1], right: buttons[0] };
+}
+
 export function useAlert() {
   const [config, setConfig] = useState<AlertConfig | null>(null);
 
@@ -201,6 +217,7 @@ export function useAlert() {
     const primaryIdx = config.buttons.findIndex(b => b.style !== 'cancel' && b.style !== 'destructive');
     const cancelBtns = config.rowButtons ? config.buttons.filter(b => b.style === 'cancel') : [];
     const actionBtns = config.rowButtons ? config.buttons.filter(b => b.style !== 'cancel') : config.buttons;
+    const pair = twoSideBySide(config.buttons, !!config.rowButtons);
 
     const renderBtn = (btn: AlertButton, i: number, globalIdx: number) => (
       <TouchableOpacity
@@ -230,7 +247,9 @@ export function useAlert() {
     return (
       <View style={alertStyles.overlay}>
         <View style={alertStyles.card}>
-          <Text style={alertStyles.title}>{config.title}</Text>
+          {/* 2026-12-14 (the user: "Yes to all"): no grey line → the same space under the
+              heading as above the buttons in a pop-up that has one. */}
+          <Text style={[alertStyles.title, !config.message && { marginBottom: 16 }]}>{config.title}</Text>
           {config.message ? (
             // ⭐ BULLET POINTS (2026-10-30, the user's yes): a message with
             // "• " lines draws each point as the dot + its text in its own
@@ -279,8 +298,21 @@ export function useAlert() {
                   return renderBtn(btn, i, globalIdx);
                 })}
               </>
+            ) : pair ? (
+              // ⭐ 2026-12-14 (the user's suggestion → "Yes to all"): TWO buttons side
+              // by side — Cancel (or the closing button) on the LEFT, the choice on the
+              // RIGHT, same width. A label too long for half the width keeps them stacked.
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {[pair.left, pair.right].map((btn, i) => (
+                  <View key={i} style={{ flex: 1 }}>{renderBtn(btn, i, config.buttons.indexOf(btn))}</View>
+                ))}
+              </View>
             ) : (
-              config.buttons.map((btn, i) => renderBtn(btn, i, i))
+              // ⭐ 2026-12-14 (the user: "Yes to both"): Cancel is ALWAYS the last
+              // button, whatever order a screen passes; the other choices keep their
+              // order (the 2026-10-30 rule: main button first, Cancel last).
+              [...config.buttons.filter(x => x.style !== 'cancel'), ...config.buttons.filter(x => x.style === 'cancel')]
+                .map((btn, i) => renderBtn(btn, i, config.buttons.indexOf(btn)))
             )}
           </View>
         </View>

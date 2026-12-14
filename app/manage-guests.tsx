@@ -140,6 +140,26 @@ export default function ManageGuestsScreen() {
     }
   }
 
+  // ⭐ 2026-12-15 (overnight #19, the user: "Yes" — wording "Block User?" / "Name: … / Number: …" and
+  // "do this step for unblock also so it stays the same"): Block AND Unblock ask first.
+  // Name = the name in this phone's contacts if the number is saved, else the registered name
+  // (every account has one — required at sign-in and by the database); the number as a last resort.
+  function askToggleBlock(guest: { mobile: string; name?: string | null; is_blocked: boolean }) {
+    const name = contactMap[guest.mobile] || guest.name || guest.mobile;
+    const details = `Name: ${name}\nNumber: ${guest.mobile}\n\n`;
+    if (guest.is_blocked) {
+      showAlert('Unblock User?', details + "They'll be able to open this event and see its photos again.", [
+        { text: 'Unblock', onPress: () => { void handleToggleBlock(guest.mobile, true); } },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+    } else {
+      showAlert('Block User?', details + "They won't be able to open this event or see its photos. You can unblock them later.", [
+        { text: 'Block', style: 'destructive', onPress: () => { void handleToggleBlock(guest.mobile, false); } },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+    }
+  }
+
   async function handleToggleBlock(mobile: string, currentlyBlocked: boolean) {
     const phone = params.userMobile || params.adminPhone;
     if (!phone) return;
@@ -252,7 +272,7 @@ export default function ManageGuestsScreen() {
                     ) : (
                       <TouchableOpacity
                         style={[styles.blockBtn, guest.is_blocked && styles.unblockBtn]}
-                        onPress={(e) => { e.stopPropagation(); handleToggleBlock(guest.mobile, guest.is_blocked); }}
+                        onPress={(e) => { e.stopPropagation(); askToggleBlock(guest); }}
                       >
                         <Text style={[styles.blockBtnText, guest.is_blocked && styles.unblockBtnText]}>
                           {guest.is_blocked ? 'Unblock' : 'Block'}

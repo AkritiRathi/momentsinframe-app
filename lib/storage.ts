@@ -96,6 +96,12 @@ export async function getLastEventCode(): Promise<string | null> {
 
 
 export async function clearUserProfile(): Promise<void> {
+  // ⭐ 2026-12-15 (overnight #4, the user: "Yes to all"): the LAST OPENED EVENT goes too — the app
+  // opens it straight away at start (app/index.tsx), so on a shared phone the next person signed
+  // in would land in the previous person's event. FIRST, so a failure below cannot skip it
+  // (clearLastEvent never throws). 'Your events' needs nothing here: every sign-out empties
+  // AsyncStorage, where that list lives.
+  await clearLastEvent();
   await SecureStore.deleteItemAsync(KEYS.FIRST_NAME);
   await SecureStore.deleteItemAsync(KEYS.LAST_NAME);
   await SecureStore.deleteItemAsync(KEYS.MOBILE);

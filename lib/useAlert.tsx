@@ -11,6 +11,8 @@ import { tripLine } from './tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove af
 const KNOWN_HEADINGS = new Set([
   "Access removed",
   "Already reported", // 2026-12-14
+  "Block User?", // 2026-12-15 (Manage Guests asks first)
+  "Unblock User?", // 2026-12-15
   "Some photos were deleted", // 2026-12-14 (the bell check, the user: "Yes to all")
   "Account not deleted",
   "Add Guest",

@@ -1,9 +1,9 @@
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  KeyboardAvoidingView, Platform, ScrollView, StatusBar, ActivityIndicator,
+  KeyboardAvoidingView, Platform, ScrollView, StatusBar, ActivityIndicator, BackHandler,
 } from 'react-native';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { useState, useEffect, useRef } from 'react';
+import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { saveUserProfile, getUserProfile, getSessionToken } from '../../lib/storage';
 import { registerUser, lookupUsers, sendOtp, verifyOtp, changeUserName, isNoConnection, codeSendProblem, NO_CONNECTION } from '../../lib/api';
 import { NAME_MAX, lettersOnly, titleCase, sameName, splitName } from '../../lib/nameRules';
@@ -56,6 +56,40 @@ export default function NameEntryScreen() {
       if (p?.mobile) { setMobile(p.mobile); setRenewNumberLocked(true); }
     }).catch(() => {});
   }, [renewMode]);
+
+  // ⭐ 2026-12-15 (the user: "can we just have a text under the OTP input box … and add a back
+  // arrow on the top left" → "Yes to all"): after the code was sent, ← goes back to the number
+  // step on this same screen. Not while the code is being checked (the check would still finish
+  // for the OLD number), and not when the number is locked (renewing a login).
+  // Everything about the old number is cleared, the consent tick too (it starts unticked —
+  // a different number may be a different person; the user: "1. Yes").
+  const canGoBack = step === 'details' && !renewNumberLocked;
+  function goBackToNumber() {
+    if (submitting) return;
+    tripLine({ kind: 'button', op: 'signin-back', scr: '(auth)/name-entry' }); // ⏱ TRIP LOG
+    setStep('phone');
+    setOtp('');
+    setFirstName('');
+    setLastName('');
+    setIsExisting(false);
+    setAgreed(false);
+    accountName.current = '';
+    verifiedFor.current = null;
+  }
+  // The phone's own Back on the code step does the same as ← (the user: "2. Yes"). Only while
+  // THIS screen is in front (review fix): with the Privacy / Terms page open on top, Back must
+  // close that page, not reset the sign-in behind it.
+  useFocusEffect(
+    useCallback(() => {
+      if (!canGoBack) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        goBackToNumber();
+        return true;
+      });
+      return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [canGoBack, submitting])
+  );
 
   async function handleContinue() {
     tripLine({ kind: 'button', op: 'signin-go', scr: '(auth)/name-entry' }); // ⏱ TRIP LOG
@@ -202,7 +236,24 @@ export default function NameEntryScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Text style={styles.appName}>MomentsInFrame</Text>
+          {/* The ← sits in the label's row (review fix: drawn on top it covered the label on
+              phones with a notch, and the form could scroll under it). */}
+          <View style={styles.topRow}>
+            {canGoBack && (
+              // Kept in place (invisible, not tappable) while the code is checked, so nothing jumps.
+              <TouchableOpacity
+                disabled={submitting}
+                onPress={goBackToNumber}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                accessibilityRole="button"
+                accessibilityLabel="Back to the number"
+                style={[styles.backButton, submitting && { opacity: 0 }]}
+              >
+                <Text style={styles.backText}>←</Text>
+              </TouchableOpacity>
+            )}
+            <Text style={[styles.appName, styles.appNameInRow]}>MomentsInFrame</Text>
+          </View>
           <Text style={styles.title}>{renewMode ? (renew === 'expired' ? 'Log in again' : 'Renew your login') : "Let's get started"}</Text>
           {renewMode ? (
             <Text style={styles.renewNote}>
@@ -286,7 +337,12 @@ export default function NameEntryScreen() {
                   keyboardType="number-pad"
                   maxLength={6}
                 />
-                <TouchableOpacity onPress={handleResend} style={styles.resendRow}>
+                {canGoBack && (
+                  <Text style={styles.backNote}>
+                    Code not arrived? Check the number above. If it's wrong, tap ← at the top to go back and change it.
+                  </Text>
+                )}
+                <TouchableOpacity onPress={handleResend} style={[styles.resendRow, canGoBack && styles.resendRowAfterNote]}>
                   <Text style={styles.resendText}>Didn't receive it? Resend →</Text>
                 </TouchableOpacity>
 
@@ -376,6 +432,13 @@ const styles = StyleSheet.create({
   mobileHint: { fontSize: 13, fontWeight: '700', color: Colors.accent, marginBottom: 20 },
   resendRow: { alignItems: 'flex-end', marginTop: -12, marginBottom: 20 },
   resendText: { fontSize: 13, color: Colors.accent, fontWeight: '600' },
+  // 2026-12-15: the note under the code box, and the ← at the top left (Organiser login's look).
+  backNote: { fontSize: 13, lineHeight: 19, color: Colors.textMuted, marginTop: -12, marginBottom: 8 },
+  resendRowAfterNote: { marginTop: 0 },
+  topRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
+  appNameInRow: { marginBottom: 0 },
+  backButton: { marginRight: 12 },
+  backText: { fontSize: 24, lineHeight: 26, color: Colors.textMuted },
   button: {
     backgroundColor: Colors.accent,
     borderRadius: 14,

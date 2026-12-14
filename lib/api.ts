@@ -427,12 +427,12 @@ export async function checkAdminStatus(slug: string, phone: string, ms = 15000):
 }
 
 // Photo endpoints
-export async function getEventPhotos(slug: string, adminPhone?: string, userMobile?: string) {
-  const parts: string[] = [];
-  if (adminPhone) parts.push(`adminPhone=${encodeURIComponent(adminPhone)}`);
-  if (userMobile) parts.push(`userMobile=${encodeURIComponent(userMobile)}`);
-  const url = `/api/events/${slug}/photos${parts.length ? `?${parts.join('&')}` : ''}`;
-  return get(url);
+// ⭐ 2026-12-15 (overnight #31, the user: "Yes"): no phone numbers in the address any more —
+// left over from before login tokens (2026-09-19); the server takes the number from the login
+// token and reads no address values (events/[slug]/photos/route.ts). The two parameters stay,
+// unused, so the callers need no change.
+export async function getEventPhotos(slug: string, _adminPhone?: string, _userMobile?: string) {
+  return get(`/api/events/${slug}/photos`);
 }
 
 export async function getPhotoUrls(slug: string, ids: string[], adminPhone?: string) {

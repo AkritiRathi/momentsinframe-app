@@ -1,0 +1,57 @@
+# What EAS Build must NOT upload to Expo's build servers.
+# Expo: when this file exists it REPLACES .gitignore for uploads, so the
+# whole .gitignore is copied here first, then the extra lines at the end.
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env*.local
+.env
+.env.*
+!.env.example
+
+# typescript
+*.tsbuildinfo
+
+# generated native folders
+/ios
+/android
+
+# local test folder
+/.server-test/
+
+# ---- added for uploads only (2026-12-11) ----
+# the project history
+.git
+# Claude's settings, hooks and the rules copy (one settings file holds passwords)
+/.claude/
+# private notes, reports, SQL checks, legal drafts
+/docs/

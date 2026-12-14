@@ -100,6 +100,7 @@ export const REPORT_TEXT = {
   sentTitle: 'Thanks — the Organiser has been told.',                                  // T6
   sentMessage: 'You can follow it in Reported Photos.',
   adminWaiting: 'This photo has been reported to the Organiser for review.',           // A1
+  adminWaitingTitle: 'Already reported', // 2026-12-14 (the user: "Yes to all"): the heading above A1
   noteHint: 'Add a note for the Organiser (optional)',                                 // N1
   decisionHint: 'Add a note for the people who reported it (optional)',                // N2
   organiserNote: 'Note from the Organiser:',                                           // N3

@@ -79,7 +79,7 @@ import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { consumeGalleryRestored, photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
-import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
+import { tripLine, failWord } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 // The grid size: the ONE shared place since 2026-12-09 (lib/photoGrid.ts) — the same numbers this screen always used.
@@ -817,7 +817,7 @@ async function backgroundUploadTask(): Promise<void> {
             });
             const openAtStart = AppState.currentState === 'active';
             // ⏱ timer only: why a send failed (short), sent with the timer line.
-            const why = (e: any) => String(e?.code ?? e?.message ?? e).replace(/https?:\S+/g, '<url>').slice(0, 80);
+            const why = (e: any) => failWord(e); // ⏱ trip log 2026-12-14 (the user: "Yes"): the reason as a fixed word
             let iosResult: FileSystem.FileSystemUploadResult;
             try {
               iosResult = await sendIos(openAtStart);
@@ -849,6 +849,7 @@ async function backgroundUploadTask(): Promise<void> {
             RNFetchBlob.wrap(uploadUri!),
           );
           uploadOk = upRes.respInfo.status >= 200 && upRes.respInfo.status < 300;
+          if (!uploadOk) iosErr = 'HTTP ' + upRes.respInfo.status; // ⏱ trip log 2026-12-14 (the user: "Yes"): the reason as a fixed word
         }
         tPut = Date.now(); // ⏱ timer only
         if (!uploadOk) {
@@ -869,7 +870,8 @@ async function backgroundUploadTask(): Promise<void> {
           }
         }
       }
-    } catch {
+    } catch (e) {
+      if (Platform.OS === 'android') iosErr = (iosErr ? iosErr + ' / ' : '') + failWord(e); // ⏱ trip log 2026-12-14 (the user: "Yes"): the reason as a fixed word (Android: a send that threw)
       result = { status: 'failed', section: null, uri: asset.uri, filename };
     }
     results[index] = result;
@@ -2230,6 +2232,10 @@ export default function EventScreen() {
         }
       }
     } catch {}
+    // ⏱ TRIP LOG 2026-12-14 (the user: "Yes"): a Retry from the bell that finds
+    // photos marked "failed" already in the event — the send had worked and only
+    // the answer was lost. Counts how often a "failed" was not real.
+    if (retryNotifId && pickerPreSkipped > 0) tripLine({ kind: 'upload', op: 'retry-already-there', scr: 'event', n: { n: pickerPreSkipped, asked: pickerPreSkipped + assets.length } });
     _uiTimerList = (Date.now() - tList) / 1000; // ⏱ timer only
 
     if (assets.length === 0) {
@@ -2312,7 +2318,7 @@ export default function EventScreen() {
                 });
                 const openAtStart = AppState.currentState === 'active';
                 // ⏱ timer only: why a send failed (short), sent with the timer line.
-                const why = (e: any) => String(e?.code ?? e?.message ?? e).replace(/https?:\S+/g, '<url>').slice(0, 80);
+                const why = (e: any) => failWord(e); // ⏱ trip log 2026-12-14 (the user: "Yes"): the reason as a fixed word
                 let iosResult: FileSystem.FileSystemUploadResult;
                 try {
                   iosResult = await sendIos(openAtStart);
@@ -2344,6 +2350,7 @@ export default function EventScreen() {
                 RNFetchBlob.wrap(uploadUri),
               );
               uploadOk = upRes.respInfo.status >= 200 && upRes.respInfo.status < 300;
+              if (!uploadOk) iosErr = 'HTTP ' + upRes.respInfo.status; // ⏱ trip log 2026-12-14 (the user: "Yes"): the reason as a fixed word
             }
             tPut = Date.now(); // ⏱ timer only
             if (!uploadOk) {
@@ -2364,7 +2371,8 @@ export default function EventScreen() {
               }
             }
           }
-        } catch {
+        } catch (e) {
+          if (Platform.OS === 'android') iosErr = (iosErr ? iosErr + ' / ' : '') + failWord(e); // ⏱ trip log 2026-12-14 (the user: "Yes"): the reason as a fixed word (Android: a send that threw)
           result = { status: 'failed', section: null, uri: asset.uri, filename };
         }
       }
@@ -4402,6 +4410,7 @@ export default function EventScreen() {
             <Text style={styles.notifPanelTitle}>Notifications</Text>
             {(notifications.length > 0 || serverNotifications.length > 0) && (
               <TouchableOpacity onPress={async () => {
+                tripLine({ kind: 'button', op: 'bell-clear-all', scr: 'event' }); // ⏱ TRIP LOG 2026-12-14 (the user: "Yes to all")
                 await clearAllUploadNotifications(slug);
                 setNotifications([]);
                 // G2 #23: the server's notices go only when the server confirms.
@@ -4441,6 +4450,7 @@ export default function EventScreen() {
                         <TouchableOpacity
                           style={{ backgroundColor: '#E53E3E', justifyContent: 'center', alignItems: 'center', width: 80, borderRadius: 12, marginLeft: 8 }}
                           onPress={async () => {
+                            tripLine({ kind: 'button', op: 'bell-swipe-delete', scr: 'event' }); // ⏱ TRIP LOG 2026-12-14 (the user: "Yes to all")
                             if (userMobile && !(await deleteServerNotification(n.id, slug))) {
                               showAlert("Couldn't clear", 'Please check your connection and try again.');
                               return;
@@ -4457,6 +4467,7 @@ export default function EventScreen() {
                           {/* Left-aligned (2026-12-07, the user: "The justified text is not looking nice" → "Yes"; was justified earlier the same day). */}
                           <Text style={{ color: '#fff', fontSize: 14, fontWeight: '600', marginBottom: 4, flex: 1, textAlign: 'left' }}>{n.message}</Text>
                           <TouchableOpacity onPress={async () => {
+                            tripLine({ kind: 'button', op: 'bell-x-delete', scr: 'event' }); // ⏱ TRIP LOG 2026-12-14 (the user: "Yes to all")
                             if (userMobile && !(await deleteServerNotification(n.id, slug))) {
                               showAlert("Couldn't clear", 'Please check your connection and try again.');
                               return;
@@ -4563,6 +4574,7 @@ export default function EventScreen() {
                       <TouchableOpacity
                         style={{ backgroundColor: '#E53E3E', justifyContent: 'center', alignItems: 'center', width: 80, borderRadius: 12, marginLeft: 8 }}
                         onPress={async () => {
+                          tripLine({ kind: 'button', op: 'bell-swipe-delete', scr: 'event' }); // ⏱ TRIP LOG 2026-12-14 (the user: "Yes to all")
                           await deleteUploadNotification(slug, item.id);
                           const updated = await getUploadNotifications(slug);
                           setNotifications(updated);
@@ -4586,6 +4598,7 @@ export default function EventScreen() {
                       <TouchableOpacity
                         style={styles.notifDeleteBtn}
                         onPress={async () => {
+                          tripLine({ kind: 'button', op: 'bell-x-delete', scr: 'event' }); // ⏱ TRIP LOG 2026-12-14 (the user: "Yes to all")
                           await deleteUploadNotification(slug, item.id);
                           const updated = await getUploadNotifications(slug);
                           setNotifications(updated);

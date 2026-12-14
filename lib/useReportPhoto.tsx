@@ -62,8 +62,8 @@ export function useReportPhoto(opts: {
     const b = reportButtonFor(role, photo.mine, marks[photo.id]);
     switch (b.kind) {
       case 'report': return { label: REPORT_TEXT.report, greyed: false, onPress: () => setPhotoId(photo.id) };
-      case 'report_waiting': return { label: REPORT_TEXT.report, greyed: true, onPress: () => showAlert(REPORT_TEXT.adminWaiting) };
-      case 'reported': return { label: REPORT_TEXT.mark, greyed: true, onPress: b.tells ? () => showAlert(REPORT_TEXT.adminWaiting) : undefined };
+      case 'report_waiting': return { label: REPORT_TEXT.report, greyed: true, onPress: () => showAlert(REPORT_TEXT.adminWaitingTitle, REPORT_TEXT.adminWaiting) };
+      case 'reported': return { label: REPORT_TEXT.mark, greyed: true, onPress: b.tells ? () => showAlert(REPORT_TEXT.adminWaitingTitle, REPORT_TEXT.adminWaiting) : undefined };
       case 'count': return { label: reportedByText(b.count), greyed: false, onPress: () => onOpenReported(photo.id) };
       default: return null;
     }

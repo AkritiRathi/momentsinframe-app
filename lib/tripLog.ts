@@ -69,6 +69,7 @@ let writeTimer: ReturnType<typeof setTimeout> | null = null;
 let net = 'unknown';
 let currentScreen = '';
 let lastBackgroundAt = 0;           // when the app last went to the background (fix 6)
+let leftScreen = '';                // ⏱ 2026-12-14: the screen the app was left on
 let savedCount: number | null = null; // the count read from meta.json (fix F, 2026-12-13)
 let recounted = false;              // the files were counted for real this run (fix F)
 
@@ -340,11 +341,21 @@ function start(): void {
       if (before === 'none' && net !== 'none') void sendNow(true);   // back online
     });
     AppState.addEventListener('change', (s) => {
-      if (s === 'active') { void markAlive(true); void sendNow(true); return; }
+      if (s === 'active') {
+        // ⏱ 2026-12-14 (the user: "Yes to all"): the app is back — and how long it was away.
+        if (lastBackgroundAt > 0 && leftScreen !== '') {
+          tripLine({ kind: 'app', op: 'back', scr: leftScreen, n: { awayMs: Date.now() - lastBackgroundAt } });
+          leftScreen = '';
+        }
+        void markAlive(true); void sendNow(true); return;
+      }
       // G2 #36 (2026-12-13, the user: "Yes"): an iPhone's brief 'inactive' moment
       // (Control Centre, a banner) is NOT leaving the app — only real background counts.
       if (s !== 'background') return;
       lastBackgroundAt = Date.now();                                  // fix 6
+      // ⏱ 2026-12-14 (the user: "Yes to all"): the app was left (switched away, locked).
+      leftScreen = currentScreen || '-';
+      tripLine({ kind: 'app', op: 'left', scr: currentScreen || null });
       void markAlive(false);                                          // 2026-12-14: left normally
       // Keep them before the app sleeps, then try ONE quick send (fix 5,
       // 2026-12-12, the user: "I agree with all"). If the phone stops it, the
@@ -522,12 +533,35 @@ export function routePattern(address: string): string {
 }
 
 /** An upload line's result as a short code (same as the server's uploadCode):
- *  status + how many tries failed + the HTTP status. Never the error text. */
+ *  status + how many tries failed + the HTTP status. Never the error text.
+ *  Since 2026-12-14 also the first failed try's fixed word (failWord) — the
+ *  server's own uploadCode (old-shape lines only) does not add it. */
 export function uploadCode(status: unknown, err: unknown): string {
   const st = typeof status === 'string' ? status.slice(0, 12) : 'unknown';
   if (typeof err !== 'string' || !err) return st;
   const parts = err.split(' / ').map((p) => p.trim());
   const http = parts.find((p) => /^HTTP \d{3}$/.test(p));
-  const tries = parts.filter((p) => !/^HTTP \d{3}$/.test(p)).length;
-  return `${st}-f${tries}${http ? '-h' + http.slice(5) : ''}`;
+  const tries = parts.filter((p) => !/^HTTP \d{3}$/.test(p));
+  // 2026-12-14 (the user: "Yes"): the FIRST failed try's reason, when it is one of
+  // failWord's fixed words (older lines carry a raw code: left out, as before).
+  const word = tries.find((p) => (FAIL_WORDS as readonly string[]).includes(p));
+  return `${st}-f${tries.length}${word ? '-' + word : ''}${http ? '-h' + http.slice(5) : ''}`.slice(0, 32);
+}
+
+// ⏱ 2026-12-14 (the user: "Yes" — record WHY an upload send failed, iPhone and
+// Android): the error turned into ONE fixed word. ⛔ Never the error's own text.
+// The iPhone always reports the code ERR_FILESYSTEM_CANNOT_UPLOAD; the real
+// reason is only in its message (expo-file-system EXSessionUploadTaskDelegate.m),
+// so both are read here — and only matched, never kept.
+export const FAIL_WORDS = ['timeout', 'no-internet', 'connection-lost', 'cancelled', 'other'] as const;
+export function failWord(e: unknown): string {
+  try {
+    const x = e as { code?: unknown; message?: unknown };
+    const s = `${typeof x?.code === 'string' ? x.code : ''} ${typeof x?.message === 'string' ? x.message : typeof e === 'string' ? e : ''}`.slice(0, 600);
+    if (/-1001\b|timed out|timeout|SocketTimeout/i.test(s)) return 'timeout';
+    if (/-1009\b|offline|not connected|Unable to resolve host|UnknownHost|No address associated|ENETUNREACH/i.test(s)) return 'no-internet';
+    if (/-1005\b|connection was lost|connection reset|ECONNRESET|broken pipe|connection abort|unexpected end of stream/i.test(s)) return 'connection-lost';
+    if (/-999\b|cancel/i.test(s)) return 'cancelled';
+    return 'other';
+  } catch { return 'other'; }
 }

@@ -6,6 +6,7 @@
 // + Cancel: the real cause was the list guessing the heights of rows it had not
 // drawn yet; fixed at the root by giving FlashList each row's kind, getItemType.)
 import { TouchableOpacity, Text, StyleSheet } from 'react-native';
+import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG 2026-12-14 — remove after the trip
 
 export default function ScrollTopButton({ visible, bottom, onPress }: {
   visible: boolean;
@@ -15,7 +16,7 @@ export default function ScrollTopButton({ visible, bottom, onPress }: {
 }) {
   if (!visible) return null;
   return (
-    <TouchableOpacity style={[styles.btn, { bottom }]} onPress={onPress}>
+    <TouchableOpacity style={[styles.btn, { bottom }]} onPress={() => { tripLine({ kind: 'button', op: 'scroll-top' }); onPress(); }}>
       <Text style={styles.text}>↑ Top</Text>
     </TouchableOpacity>
   );

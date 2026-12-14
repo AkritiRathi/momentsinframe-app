@@ -10,6 +10,7 @@ import { tripLine } from './tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove af
 // closing the pop-up and doing its job.
 const KNOWN_HEADINGS = new Set([
   "Access removed",
+  "Some photos were deleted", // 2026-12-14 (the bell check, the user: "Yes to all")
   "Account not deleted",
   "Add Guest",
   "Already added",

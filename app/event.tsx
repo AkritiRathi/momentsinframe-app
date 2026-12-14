@@ -1178,6 +1178,33 @@ export default function EventScreen() {
     onOpenReported: openReportedPhotos,
   });
   // Every page it can be opened from closes first, so nothing covers the new one.
+  // ⭐ 2026-12-14 (the user: "Yes to all" — the bell showed deleted upgraded photos):
+  // both kinds of bell card first ask the server which photos are still in the
+  // event. Some gone → this pop-up says how many, then the viewer opens with the
+  // rest (the viewer itself is unchanged). Asked in groups of 20, like the server's cards.
+  // No answer → there is null and said empty; the server refused → said is its own
+  // reason (e.g. removed from the event), shown as the server's cards do (L-a, 2026-12-11).
+  async function photosStillThere(ids: string[]): Promise<{ there: Set<string> | null; said?: string }> {
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += 20) batches.push(ids.slice(i, i + 20));
+    try {
+      const results = await Promise.all(batches.map(batch => getPhotoUrls(slug, batch)));
+      const said = results.find(r => r && typeof r.error === 'string' && r.error)?.error as string | undefined;
+      if (results.some(r => !r || r.error)) return { there: null, said };
+      const there = new Set<string>();
+      for (const r of results) for (const id of Object.keys(r.urls ?? {})) there.add(id);
+      return { there };
+    } catch { return { there: null }; }
+  }
+  function tellSomeGoneThen(gone: number, total: number, open: () => void) {
+    if (gone <= 0) { open(); return; }
+    // Every upgraded photo gone but duplicates remain (the user, 2026-12-14: "Yes to all").
+    const msg = gone >= total
+      ? (total === 1 ? 'The upgraded photo is no longer in the event.' : 'The upgraded photos are no longer in the event.')
+      : `${gone} of these ${total} photo${total === 1 ? '' : 's'} ${gone === 1 ? 'is' : 'are'} no longer in the event.`;
+    showAlert('Some photos were deleted', msg, [{ text: 'OK', onPress: open }]);
+  }
+
   function openReportedPhotos(photoId?: string | null) {
     tripLine({ kind: 'button', op: 'reported-photos', scr: 'event' }); // ⏱ TRIP LOG
     // 2026-12-04 (the user: "Yes to all"): Reported Photos is opened FIRST and the
@@ -4492,10 +4519,13 @@ export default function EventScreen() {
                               showAlert(loadHeading, one ? 'This photo is no longer in the event.' : 'These photos are no longer in the event.');
                               return;
                             }
-                            setDuplicateResults(entries);
-                            setDuplicateViewerIndex(0);
                             setNotificationsVisible(false);
-                            setTimeout(() => setDuplicateViewerVisible(true), 400);
+                            // 2026-12-14: some deleted → say how many first, then the rest.
+                            tellSomeGoneThen(ids.length - entries.length, ids.length, () => {
+                              setDuplicateResults(entries);
+                              setDuplicateViewerIndex(0);
+                              setTimeout(() => setDuplicateViewerVisible(true), 400);
+                            });
                           }}>
                             <Text style={styles.notifViewDupsText}>View photos</Text>
                           </TouchableOpacity>
@@ -4569,14 +4599,39 @@ export default function EventScreen() {
                       {hasDups && (
                         <TouchableOpacity
                           style={styles.notifViewDupsBtn}
-                          onPress={() => {
+                          onPress={async () => {
+                            // ⭐ 2026-12-14 (the user: "Yes to all"): upgraded photos deleted
+                            // since the upload are left out, with a pop-up saying how many;
+                            // duplicates and not-uploaded photos stay exactly as before
+                            // (a duplicate's deleted gallery photo is told in its own box).
+                            const upgraded = item.duplicateData.filter(r => r.status === 'upgraded');
+                            const checkIds = upgraded.map(r => r.newPhotoId).filter(Boolean) as string[];
+                            let there: Set<string> | null = new Set();
+                            let said: string | undefined;
+                            if (checkIds.length > 0) ({ there, said } = await photosStillThere(checkIds));
+                            const many = upgraded.length !== 1;
+                            if (there === null) {
+                              setNotificationsVisible(false);
+                              showAlert(many ? "Couldn't load the photos." : "Couldn't load the photo.", said || 'Please check your connection and try again.');
+                              return;
+                            }
+                            // An older entry without the new photo's id cannot be checked: it stays.
+                            const keep = item.duplicateData.filter(r => r.status !== 'upgraded' || !r.newPhotoId || there!.has(r.newPhotoId));
+                            const gone = item.duplicateData.length - keep.length;
+                            const list = [...keep, ...(item.removedData ?? [])];
+                            setNotificationsVisible(false);
+                            if (list.length === 0) {
+                              showAlert(many ? "Couldn't load the photos." : "Couldn't load the photo.", many ? 'These photos are no longer in the event.' : 'This photo is no longer in the event.');
+                              return;
+                            }
                             // 2026-12-05 (fix 3): open AFTER the notifications
                             // Modal dismisses (400 ms) — a Modal can't open over
                             // a sibling, so without this it did nothing.
-                            setDuplicateResults([...item.duplicateData, ...(item.removedData ?? [])] as any);
-                            setDuplicateViewerIndex(0);
-                            setNotificationsVisible(false);
-                            setTimeout(() => setDuplicateViewerVisible(true), 400);
+                            tellSomeGoneThen(gone, upgraded.length, () => {
+                              setDuplicateResults(list as any);
+                              setDuplicateViewerIndex(0);
+                              setTimeout(() => setDuplicateViewerVisible(true), 400);
+                            });
                           }}
                         >
                           <Text style={styles.notifViewDupsText}>View photos</Text>

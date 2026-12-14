@@ -416,16 +416,24 @@ function uiTimerLabel(count: number, op?: string, results?: { status: string }[]
   return '';
 }
 let _bgDeselectedIds: Set<string> = new Set();
-// ⛔ THESE TWO MUST MATCH WHAT THE REVIEW SCREEN USED.
-// collectAssetsForDate is shared by the screen and the upload that follows, so
-// if the screen filters one way and the upload another, the screen offers
-// photos the upload silently drops — the exact bug the note below describes.
+// ⛔ THESE TWO MUST MATCH WHAT THE REVIEW SCREEN USED — used only by the
+// FALLBACK search in the upload. Since 2026-12-14 an upload from the review
+// screen takes the screen's own photos (_bgShownAssets) and does not search
+// again; these two matter only if no list was handed over.
 // startDateUpload sets both from the screen's own state.
 let _bgIncludeWhatsapp = false;
 let _bgEventName = '';
 // A Retry from the bell (2026-12-01): ONLY these failed photos, never the whole
 // date, or photos the person deselected would be uploaded. null = a normal upload.
 let _bgRetryPhotos: UploadFileResult[] | null = null;
+// ⭐ 2026-12-14 (the user: "Yes for all"): the EXACT photos the review screen
+// showed, handed to the upload, so it uploads what the person saw (minus the
+// ones they unticked) and never searches the date again. Searching again could
+// give a different list: each search has its own time limit (the Android
+// WhatsApp search and the Camera EXIF pass), so for a day long ago one could
+// stop early and the other not. Same idea as a Retry (_bgRetryPhotos).
+// null = not from the review screen (a Retry) → the older path below.
+let _bgShownAssets: MediaLibrary.Asset[] | null = null;
 
 // ⛔ THE SINGLE SOURCE OF "WHICH PHOTOS BELONG TO THIS DATE".
 // Both Upload by Date paths call this: the review screen (openPhotoSelectModal)
@@ -458,6 +466,14 @@ const EXIF_SCAN_BUDGET_MS = 10000;
 // Prefix matching is right either way.
 const isWhatsappAlbum = (title: string | null | undefined) =>
   (title ?? '').trim().toLowerCase().startsWith('whatsapp');
+// ⭐ 2026-12-14, ANDROID WhatsApp search only (the user: "3. Yes" — skip
+// stickers; "4. No, Skip "WhatsApp Documents" also."): a WhatsApp folder whose
+// name holds "sticker" or "document" is never searched — stickers are not
+// photos, and the user chose to leave out photos sent as documents too.
+const isWhatsappPhotoAlbum = (title: string | null | undefined) => {
+  const t = (title ?? '').trim().toLowerCase();
+  return isWhatsappAlbum(t) && !t.includes('sticker') && !t.includes('document');
+};
 
 // iOS tags screenshots on the ASSET itself, so this needs no album and works
 // on a phone set to any language. ⚠ FAILS OPEN on purpose: if mediaSubtypes is
@@ -552,15 +568,63 @@ async function collectAssetsForDate(date: Date, opts: CollectOpts = {}): Promise
   // ===== ANDROID — the Camera folder is the filter, so ADD instead =====
   // Nothing is subtracted: screenshots, WhatsApp and downloads already live in
   // their own folders and were never in `found`. The switch widens the net.
+  // ⭐ 2026-12-14 (the user: "Yes for all" — "the app is the same for both
+  // phones"): an Android WhatsApp photo has NO date taken and (in ~99%) no
+  // EXIF date, so it is found by the day it ARRIVED on the phone: the file's
+  // last-changed time (MediaStore DATE_MODIFIED = `modificationTime`), the
+  // same arrival date the iPhone uses for its WhatsApp photos, and the date
+  // phoneDateOf shows for such a photo when it has no date taken (the rare
+  // WhatsApp photo WITH a date taken is offered by its arrival day but shown
+  // in the event under the day it was taken). Searching by date taken (the
+  // old code here) could only ever find nothing.
+  //   • Only folders whose name starts with "WhatsApp" (isWhatsappAlbum). The
+  //     photos the user SENT sit in WhatsApp Images/Sent and the hidden-chat
+  //     ones in WhatsApp Images/Private, both kept out of the Gallery by a
+  //     .nomedia file (checked on the user's Samsung, 2026-12-14); the path
+  //     check below keeps them out even if a phone names its folders otherwise.
+  //   • Newest arrival first; stop at the first photo that arrived BEFORE the
+  //     day, so only the photos newer than the day are read.
+  //   • Its own 10-second limit for a day long ago — what was found is kept.
   if (includeWhatsapp) {
-    try {
-      const albums = await MediaLibrary.getAlbumsAsync();
-      for (const al of albums.filter(a => isWhatsappAlbum(a.title))) {
-        for (const a of await pageThroughDate({ album: al })) {
-          if (!seen.has(a.id)) { seen.add(a.id); found.push(a); }
+    const waStarted = Date.now();
+    const waDeadline = waStarted + EXIF_SCAN_BUDGET_MS;
+    let waFound = 0;
+    let waTimedOut = false;
+    const sentOrPrivate = (uri: string) => {
+      const u = uri.toLowerCase();
+      return u.includes('/sent/') || u.includes('/private/');
+    };
+    let waAlbums: MediaLibrary.Album[] = [];
+    try { waAlbums = (await MediaLibrary.getAlbumsAsync()).filter(a => isWhatsappPhotoAlbum(a.title)); } catch {}
+    for (const al of waAlbums) {
+      // Each folder on its own: a problem reading one keeps what it found and
+      // goes on to the next (e.g. WhatsApp Business).
+      try {
+        let cursor: string | undefined;
+        album: while (true) {
+          if (Date.now() >= waDeadline) { waTimedOut = true; break; }
+          const page = await MediaLibrary.getAssetsAsync({
+            album: al,
+            mediaType: MediaLibrary.MediaType.photo,
+            sortBy: [[MediaLibrary.SortBy.modificationTime, false]],
+            first: 100,
+            after: cursor,
+          });
+          for (const a of page.assets) {
+            const arrived = asTime(a.modificationTime);
+            if (arrived === null) continue;
+            if (arrived < startOfDay.getTime()) break album;   // older than the day: done
+            if (arrived > endOfDay.getTime()) continue;        // newer than the day
+            if (sentOrPrivate(a.uri ?? '')) continue;
+            if (!seen.has(a.id)) { seen.add(a.id); found.push(a); waFound++; }
+          }
+          if (!page.hasNextPage) break;
+          cursor = page.endCursor;
         }
-      }
-    } catch {}
+      } catch {}
+      if (waTimedOut) break;
+    }
+    tripLine({ kind: 'upload', op: 'ubd-whatsapp-search', fail: waTimedOut, code: waTimedOut ? 'time-limit' : null, n: { found: waFound, ms: Date.now() - waStarted } });
   }
 
   // ⛔ SECOND PASS, ANDROID ONLY — ANDROID'S DATE INDEX CANNOT BE TRUSTED.
@@ -584,11 +648,10 @@ async function collectAssetsForDate(date: Date, opts: CollectOpts = {}): Promise
   //
   // ⚠ Scoped to the Camera album, so this only surfaces photos the user has
   // deliberately put there — NOT everything on the phone.
-  // ⛔ AND THIS IS WHY THE ANDROID WHATSAPP SWITCH CANNOT WORK: the rescue
-  // above reads DateTimeOriginal from the file, but WhatsApp strips EXIF in
-  // ~99% of cases, so there is nothing to read. Between that and the missing
-  // DATE_TAKEN noted above, an Android WhatsApp photo has NO usable date at
-  // all. Widening this scope would not fix it.
+  // ⚠ This pass cannot help WhatsApp photos: it reads DateTimeOriginal from
+  // the file, but WhatsApp strips EXIF in ~99% of cases. They are found by
+  // their arrival day instead, in the WhatsApp search above (2026-12-14).
+  // [Until 2026-12-14 this said the Android WhatsApp switch could not work.]
   // (iOS has already returned above.)
   const deadline = Date.now() + EXIF_SCAN_BUDGET_MS;
   const considerByExif = async (a: MediaLibrary.Asset): Promise<void> => {
@@ -701,13 +764,14 @@ async function backgroundUploadTask(): Promise<void> {
     }
   } catch {}
 
-  // Same helper the review screen uses — see collectAssetsForDate. The two must
-  // never hold separate copies of this query.
-  // ⛔ The same two settings the review screen used, or the screen and the
-  // upload disagree about which photos belong to this date.
-  // A Retry does not look through the date at all (see _bgRetryPhotos).
+  // Which photos: a Retry → only its failed photos (_bgRetryPhotos); from the
+  // review screen → exactly the photos it showed (_bgShownAssets, 2026-12-14);
+  // otherwise only, as a FALLBACK, the same search the review screen uses
+  // (collectAssetsForDate, never a second copy of it) with its two settings.
   const retry = _bgRetryPhotos ? await assetsForRetry(_bgRetryPhotos) : null;
-  const allAssets: MediaLibrary.Asset[] = retry ? retry.found : await collectAssetsForDate(
+  // ⭐ 2026-12-14: from the review screen, exactly the photos it showed (see
+  // _bgShownAssets) — no second search.
+  const allAssets: MediaLibrary.Asset[] = retry ? retry.found : _bgShownAssets ?? await collectAssetsForDate(
     new Date(_bgDate),
     { includeWhatsapp: _bgIncludeWhatsapp, eventName: _bgEventName },
   );
@@ -1139,6 +1203,11 @@ export default function EventScreen() {
   const [photoSelectDate, setPhotoSelectDate] = useState<Date>(new Date());
   const [photoSelectAssets, setPhotoSelectAssets] = useState<Array<{ id: string; uri: string; filename: string }>>([]);
   const [deselectedPhotoIds, setDeselectedPhotoIds] = useState<Set<string>>(new Set());
+  // The full records of the photos on the review screen, handed to the upload
+  // (2026-12-14, see _bgShownAssets). Set together with photoSelectAssets.
+  const photoSelectFullRef = useRef<MediaLibrary.Asset[]>([]);
+  // Counts the review screen's searches; only the newest may fill it.
+  const photoSelectSeqRef = useRef(0);
   // The one switch on the review screen. Off by default: a guest's own photos
   // are what they came to upload, and WhatsApp forwards are opt-in.
   const [includeWhatsapp, setIncludeWhatsapp] = useState(false);
@@ -2481,8 +2550,10 @@ export default function EventScreen() {
     deselectedIds: Set<string> = new Set(),
     includeWhatsapp = false,
     retryOf: UploadNotification | null = null, // a Retry from the bell only: its entry
+    shownAssets: MediaLibrary.Asset[] | null = null, // the review screen's photos (2026-12-14)
   ) {
     _bgRetryPhotos = retryOf ? (retryOf.failedData as UploadFileResult[]) : null;
+    _bgShownAssets = retryOf ? null : shownAssets;
     _bgDeselectedIds = deselectedIds;
     // ⛔ Hand the screen's own setting to the upload. Without this the upload
     // re-queries with the DEFAULT and silently drops every WhatsApp photo the
@@ -2665,7 +2736,7 @@ export default function EventScreen() {
       // ⚠ Neither text mentions already-uploaded photos being skipped: that
       // happens at UPLOAD time, not here, and this screen shows them.
       Platform.OS === 'android'
-        ? 'This selects photos from your Camera folder only for the date you choose. Screenshots and photos saved by other apps aren\'t included — unless you\'ve moved them into the Camera folder yourself. Check the list and deselect anything you don\'t want.'
+        ? 'This selects photos from your Camera folder only for the date you choose. Screenshots and photos saved by other apps aren\'t included — unless you\'ve moved them into the Camera folder yourself. On the next screen you can also include WhatsApp photos. Check the list and deselect anything you don\'t want.'
         : 'This selects photos from the date you choose, leaving out screenshots, WhatsApp photos, and anything you downloaded from this event. On the next screen you can also include WhatsApp photos. Check the list and deselect anything you don\'t want.',
       [
         {
@@ -2698,10 +2769,18 @@ export default function EventScreen() {
   // this query here is what once let the screen offer photos the upload then
   // silently dropped.
   async function loadPhotoSelectAssets(date: Date, withWhatsapp: boolean) {
+    // ⭐ 2026-12-14 (the user: "1. Yes"): only the NEWEST search may fill the
+    // screen. A search can take ~20 s on Android; if the screen was closed and
+    // another date picked meanwhile, the older search finishing last must not
+    // show (and so upload) the old date's photos, nor end the newer one's
+    // loading early.
+    const mySeq = ++photoSelectSeqRef.current;
     setPhotoSelectLoading(true);
+    const full = await collectAssetsForDate(date, { includeWhatsapp: withWhatsapp, eventName: params.name ?? '' });
+    if (mySeq !== photoSelectSeqRef.current) return;   // a newer search started
     const assets: Array<{ id: string; uri: string; filename: string }> =
-      (await collectAssetsForDate(date, { includeWhatsapp: withWhatsapp, eventName: params.name ?? '' }))
-        .map(a => ({ id: a.id, uri: a.uri, filename: a.filename }));
+      full.map(a => ({ id: a.id, uri: a.uri, filename: a.filename }));
+    photoSelectFullRef.current = full;
     setPhotoSelectAssets(assets);
     setPhotoSelectLoading(false);
   }
@@ -2710,6 +2789,8 @@ export default function EventScreen() {
     setPhotoSelectDate(date);
     setDeselectedPhotoIds(new Set());
     setPhotoSelectAssets([]);
+    photoSelectFullRef.current = [];
+    const openSeq = ++photoSelectSeqRef.current;   // any search still running is now old
     setIncludeWhatsapp(false);           // off every time the screen opens
     setHasWhatsappAlbum(false);
     setPhotoSelectLoading(true);
@@ -2719,9 +2800,16 @@ export default function EventScreen() {
     // appears, so it does not pop in afterwards.
     try {
       const albums = await MediaLibrary.getAlbumsAsync();
-      setHasWhatsappAlbum(albums.some(a => isWhatsappAlbum(a.title)));
+      if (openSeq !== photoSelectSeqRef.current) return;   // the screen was opened again meanwhile
+      // Android: only folders the search actually reads (no stickers or
+      // documents); iPhone unchanged.
+      setHasWhatsappAlbum(albums.some(a =>
+        Platform.OS === 'android' ? isWhatsappPhotoAlbum(a.title) : isWhatsappAlbum(a.title)));
     } catch {}
 
+    // Re-opened meanwhile → the newer open does the search. (No await between
+    // this check and the load taking its own number, so nothing can slip in.)
+    if (openSeq !== photoSelectSeqRef.current) return;
     await loadPhotoSelectAssets(date, false);
   }
 
@@ -4280,13 +4368,11 @@ export default function EventScreen() {
                 <View style={{ width: 70 }} />
               </View>
 
-              {/* ⛔ ANDROID: HIDDEN ON PURPOSE, 2026-10-16. Android WhatsApp photos
-                  have NO DATE_TAKEN (device-measured), and this screen's query
-                  filters on exactly that — so the switch would always return
-                  nothing. See project-upload-by-date-source-filter in memory
-                  for the two possible fixes. The Android query below is kept,
-                  correct and unreachable, ready for whichever is chosen. */}
-              {Platform.OS !== 'android' && hasWhatsappAlbum && (
+              {/* Shown on Android too since 2026-12-14 (the user: "Yes for
+                  all"): Android finds WhatsApp photos by the day they ARRIVED
+                  (see collectAssetsForDate). Hidden on Android 2026-10-16 →
+                  2026-12-14, when it searched by date taken and found nothing. */}
+              {hasWhatsappAlbum && (
                 <View style={styles.photoSelectFilterRow}>
                   <Text style={styles.photoSelectFilterLabel}>Include WhatsApp photos</Text>
                   <Switch
@@ -4348,7 +4434,7 @@ export default function EventScreen() {
                   disabled={selectedCount === 0 || photoSelectLoading}
                   onPress={() => {
                     setShowPhotoSelectModal(false);
-                    startDateUpload(photoSelectDate, new Set(deselectedPhotoIds), includeWhatsapp);
+                    startDateUpload(photoSelectDate, new Set(deselectedPhotoIds), includeWhatsapp, null, [...photoSelectFullRef.current]);
                   }}
                 >
                   <Text style={styles.photoSelectUploadText}>

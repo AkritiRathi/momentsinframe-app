@@ -3554,25 +3554,31 @@ export default function EventScreen() {
         );
 
       case 'select_photos_btn':
+        // ⭐ 2026-12-14 (the user: "Yes for all 3" — the Samsung blank screens): the
+        // boxes below (this row, the select bar and the section heading) are
+        // collapsable={false}, so each stays a real Android view at all times. Without
+        // it React Native removes a fully visible box (opacity 1) and recreates it when
+        // hidden (opacity 0); pinning / unpinning while a layout update for it was still
+        // on its way left Android unable to find it ("Unable to find viewState") = blank.
         // ⭐ 2026-12-08 ([event-scroll-change] point 1, the user's "Yes"): the row
         // stays pinned on top once scrolled past (its pinned copy is drawn above the
         // list); this one is hidden meanwhile so it never shows twice.
         return (
-          <View style={{ opacity: selectBarSticky ? 0 : 1 }}>
+          <View collapsable={false} style={{ opacity: selectBarSticky ? 0 : 1 }}>
             {renderActionRow({ paddingTop: 0 })}
           </View>
         );
 
       case 'select_bar':
         return (
-          <View style={{ opacity: selectBarSticky ? 0 : 1 }}>
+          <View collapsable={false} style={{ opacity: selectBarSticky ? 0 : 1 }}>
             {renderSelectBar()}
           </View>
         );
 
       case 'section_header':
         return (
-          <View style={{ opacity: stickySection === item.section ? 0 : 1 }}>
+          <View collapsable={false} style={{ opacity: stickySection === item.section ? 0 : 1 }}>
             <SectionHeader
               section={item.section}
               items={withoutReported(item.section === 'main'

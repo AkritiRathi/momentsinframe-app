@@ -8,7 +8,8 @@ import { Colors } from '../constants/colors';
 import * as SplashScreen from 'expo-splash-screen';
 import { getUserProfile } from '../lib/storage';
 import * as Updates from 'expo-updates';
-import { tripScreen, tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
+import { tripScreen, tripLine, tripError, installTripErrorHandler } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
+import type { ErrorBoundaryProps } from 'expo-router';
 import { perfView } from '../lib/perf'; // ⏱ TRIP LOG fix 3 — remove after the trip
 
 // ⏱ 2026-12-12 THE TRIP LOG — how long the app takes to OPEN (the user: "On
@@ -21,6 +22,28 @@ let tripFirstScreenSent = false;
 // Fix 3 (2026-12-12, the user: "I agree with all"): the photo screens' short
 // names for the viewing timer (lib/perf.ts), given each time the screen is shown.
 const TRIP_PERF_TAGS: Record<string, string> = { event: 'ev', 'guest-uploads': 'gu', 'my-photos': 'fmp', 'recycle-bin': 'bin', 'reported-photos': 'rep' };
+
+// ⏱ TRIP LOG 2026-12-14 (the user: "Yes" — record app errors, after the
+// Samsung's 4 blank Event screens): every uncaught error becomes one trip-log
+// line, then goes on to React Native exactly as before.
+installTripErrorHandler();
+
+/** ⏱ TRIP LOG 2026-12-14: a screen that could not be drawn. Expo Router shows
+ *  this in place of a route whose drawing failed. It shows nothing (the blank
+ *  screen there would have been anyway), RECORDS the error, waits until the line
+ *  is on the phone's storage (at most 1.5 s), then throws the error on — so the
+ *  app ends up exactly as it did without it. Remove after the trip. */
+export function ErrorBoundary({ error }: ErrorBoundaryProps) {
+  const [passOn, setPassOn] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setPassOn(true), 1500);
+    const go = () => { clearTimeout(timer); setPassOn(true); };
+    tripError('render', error).then(go, go);
+    return () => clearTimeout(timer);
+  }, [error]);
+  if (passOn) throw error;
+  return null;
+}
 
 // Keep native splash visible until we finish the update check
 SplashScreen.preventAutoHideAsync();

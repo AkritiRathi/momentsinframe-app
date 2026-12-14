@@ -45,7 +45,12 @@ const MAX_LINES = 10000;
 const BATCH = 200;
 const MIN_GAP_MS = 45000;
 const LOGIN_BACKOFF_MS = 5 * 60000;
-const WRITE_EVERY_MS = 30000;
+// ⏱ 2026-12-14 (the user: "Yes" — record app errors): 30 s → 10 s, so fewer
+// lines are lost when the app stops without warning (the Samsung blank screens).
+const WRITE_EVERY_MS = 10000;
+// ⏱ 2026-12-14: a small "the app is open" mark — still set at the next open =
+// the app stopped while in use (a freeze, a blank screen swiped away).
+const ALIVE = DIR + 'alive.json';
 const WRITE_AT = 50;
 
 let started = false;
@@ -292,22 +297,55 @@ function scheduleSend(): void {
   sendTimer = setTimeout(() => { sendTimer = null; void sendNow(); }, wait);
 }
 
+/** ⏱ 2026-12-14: saves whether the app is in use, the screen and the time. */
+function markAlive(open: boolean): Promise<void> {
+  return serial(async () => {
+    await loadMeta();
+    if (stopped) return;
+    try { await writeAtomic(ALIVE, JSON.stringify({ open, at: Date.now(), scr: currentScreen || null, seq, upd: updateId() })); } catch { /* next time */ }
+  });
+}
+
+/** ⏱ 2026-12-14: at app open — did the last run stop while it was in use? */
+function checkLastStop(): void {
+  void serial(async () => {
+    await loadMeta();
+    try {
+      const info = await FileSystem.getInfoAsync(ALIVE);
+      if (!info.exists) return;
+      const a = JSON.parse(await FileSystem.readAsStringAsync(ALIVE));
+      // Review fix: an app update restarts the app while it is open (Update Now) —
+      // a different update id now means that restart, not a stop.
+      if (a?.open === true && typeof a.at === 'number' && (a.upd ?? null) === updateId()) {
+        tripLine({
+          kind: 'app-open', op: 'last-stop', code: 'while-in-use', fail: true,
+          scr: typeof a.scr === 'string' ? a.scr : null,
+          n: { agoMs: Date.now() - a.at, lastSeq: typeof a.seq === 'number' ? a.seq : null },
+        });
+      }
+    } catch { /* never fail */ }
+  });
+  void markAlive(true);
+}
+
 function start(): void {
   if (started) return;
   started = true;
   try {
     void loadMeta();
+    checkLastStop();
     Network.getNetworkStateAsync().then((s) => { net = netWord(s); }, () => {});
     Network.addNetworkStateListener((s) => {
       const before = net; net = netWord(s);
       if (before === 'none' && net !== 'none') void sendNow(true);   // back online
     });
     AppState.addEventListener('change', (s) => {
-      if (s === 'active') { void sendNow(true); return; }
+      if (s === 'active') { void markAlive(true); void sendNow(true); return; }
       // G2 #36 (2026-12-13, the user: "Yes"): an iPhone's brief 'inactive' moment
       // (Control Centre, a banner) is NOT leaving the app — only real background counts.
       if (s !== 'background') return;
       lastBackgroundAt = Date.now();                                  // fix 6
+      void markAlive(false);                                          // 2026-12-14: left normally
       // Keep them before the app sleeps, then try ONE quick send (fix 5,
       // 2026-12-12, the user: "I agree with all"). If the phone stops it, the
       // lines stay on file and go with the next send.
@@ -342,6 +380,92 @@ export function tripLine(input: TripInput): void {
   } catch { /* never fail */ }
 }
 
+// ⏱ 2026-12-14 (the user: "Yes" — record app errors in the trip log, after the
+// Samsung's 4 blank Event screens): an error becomes ONE line, written to file at
+// once. ⛔ Never the error's own text (it can hold names or numbers): only its
+// kind as a fixed word, the code word it names (a property or function name),
+// and where in the app's code it happened (line + column of the app bundle).
+const seenErrors = new WeakSet<object>();
+
+function errorCode(e: unknown): string {
+  try {
+    const err = e as { name?: unknown; message?: unknown };
+    const name = typeof err?.name === 'string' ? err.name : typeof e;
+    const short = name === 'TypeError' ? 'type' : name === 'ReferenceError' ? 'ref'
+      : name === 'RangeError' ? 'range' : name === 'Error' ? 'error' : 'other';
+    const msg = typeof err?.message === 'string' ? err.message.slice(0, 300) : typeof e === 'string' ? e.slice(0, 300) : '';
+    // Review fix (2026-12-14): the name inside the message is NOT kept — it can
+    // be data (an event code, a person's name used as a key). The bundle line +
+    // column below find the exact place in the code instead.
+    let cat = 'other';
+    if (/Maximum update depth/i.test(msg)) cat = 'max-update-depth';
+    else if (/Too many re-renders/i.test(msg)) cat = 'too-many-renders';
+    else if (/Rendered (fewer|more) hooks/i.test(msg)) cat = 'hooks-order';
+    else if (/Invalid hook call/i.test(msg)) cat = 'invalid-hook';
+    else if (/Text strings must be rendered/i.test(msg)) cat = 'text-outside-text';
+    else if (/not valid as a React child/i.test(msg)) cat = 'bad-child';
+    else if (/out of memory/i.test(msg)) cat = 'out-of-memory';
+    else if (/Cannot read propert/i.test(msg)) cat = 'read';
+    else if (/is not a function/i.test(msg)) cat = 'not-function';
+    else if (/is not defined/i.test(msg)) cat = 'not-defined';
+    else if (/undefined is not an object|null is not an object/i.test(msg)) cat = 'not-object';
+    return `${short}-${cat}`.slice(0, 32);
+  } catch { return 'unknown'; }
+}
+
+/** The first line:column of the app bundle in the error's stack (numbers only). */
+function stackPos(e: unknown): { line?: number; col?: number } {
+  try {
+    const stack = (e as { stack?: unknown })?.stack;
+    if (typeof stack !== 'string') return {};
+    // Review fix: the first line is the message (free text) — never read it.
+    // A stack line ends "…:line:column" or "…:line:column)".
+    const frames = stack.split('\n').slice(1).join('\n');
+    const m = frames.match(/:(\d+):(\d+)\)?[ \t]*$/m);
+    return m ? { line: Number(m[1]), col: Number(m[2]) } : {};
+  } catch { return {}; }
+}
+
+/** Records an app error (where: 'render' — a screen could not be drawn; 'js' /
+ *  'js-fatal' — any other uncaught error). Written to file at once. Never throws. */
+export function tripError(where: string, e: unknown, fatal = false): Promise<void> {
+  try {
+    if (e && typeof e === 'object') {
+      if (seenErrors.has(e)) return Promise.resolve();
+      seenErrors.add(e);
+    }
+    const p = stackPos(e);
+    tripLine({ kind: 'error', op: where, code: errorCode(e), fail: true, n: { fatal: fatal ? 1 : 0, line: p.line, col: p.col } });
+    return writePending();
+  } catch { return Promise.resolve(); }
+}
+
+/** ⏱ 2026-12-14: watches every uncaught error, then hands it on unchanged to
+ *  React Native's own handler — the app behaves exactly as before. */
+export function installTripErrorHandler(): void {
+  try {
+    const EU = (globalThis as { ErrorUtils?: { getGlobalHandler?: () => (e: unknown, f?: boolean) => void; setGlobalHandler?: (h: (e: unknown, f?: boolean) => void) => void } }).ErrorUtils;
+    if (!EU?.getGlobalHandler || !EU.setGlobalHandler) return;
+    const before = EU.getGlobalHandler();
+    if ((before as { __trip?: boolean }).__trip) return;
+    const handler = (e: unknown, isFatal?: boolean) => {
+      let done = false;
+      const pass = () => { if (done) return; done = true; try { before(e, isFatal); } catch { /* as before */ } };
+      if (isFatal) {
+        // A fatal error ends the app: give the line up to 1.5 s to reach the file first.
+        void tripError('js-fatal', e, true).then(pass, pass);
+        setTimeout(pass, 1500);
+      } else {
+        void tripError('js', e, false);
+        done = true;
+        before(e, isFatal); // review fix: not wrapped — if it throws, React Native's own fallback runs as before
+      }
+    };
+    (handler as { __trip?: boolean }).__trip = true;
+    EU.setGlobalHandler(handler);
+  } catch { /* never fail */ }
+}
+
 /** True when the app went to the background after `since` (a call that spanned
  *  the phone being locked is not a real failure — fix 6). */
 export function wentToBackgroundSince(since: number): boolean {
@@ -353,6 +477,7 @@ export function tripScreen(name: string): void {
   try {
     currentScreen = name;
     tripLine({ kind: 'screen', op: 'open', scr: name });
+    if (AppState.currentState !== 'background') void markAlive(true); // review fix: the stop names the screen it happened on
   } catch { /* never fail */ }
 }
 

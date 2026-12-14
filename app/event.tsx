@@ -444,7 +444,9 @@ let _bgShownAssets: MediaLibrary.Asset[] | null = null;
 // The two platforms differ ON PURPOSE (the user's call, 2026-10-16), because
 // each matches what its own users already expect:
 //   • ANDROID — the Camera folder only. Android files screenshots, WhatsApp and
-//     downloads in their own folders, so the folder IS the filter.
+//     downloads in their own folders, so the folder IS the filter. Plus, since
+//     2026-12-14, WhatsApp photos that ARRIVED that day when 'Include WhatsApp
+//     photos' is on (see the Android WhatsApp search below).
 //   • iOS — everything from that date MINUS what we can positively identify as
 //     unwanted: WhatsApp, screenshots, and this event's own downloads. There is
 //     no user album called "Camera" (Recents is a SMART album, which
@@ -624,7 +626,7 @@ async function collectAssetsForDate(date: Date, opts: CollectOpts = {}): Promise
       } catch {}
       if (waTimedOut) break;
     }
-    tripLine({ kind: 'upload', op: 'ubd-whatsapp-search', fail: waTimedOut, code: waTimedOut ? 'time-limit' : null, n: { found: waFound, ms: Date.now() - waStarted } });
+    tripLine({ kind: 'upload', op: 'ubd-whatsapp-search', fail: waTimedOut, code: waTimedOut ? 'time-limit' : null, n: { found: waFound, ms: Date.now() - waStarted } }); // ⏱ TRIP LOG (2026-12-14) — remove after the trip (this line only; the search stays)
   }
 
   // ⛔ SECOND PASS, ANDROID ONLY — ANDROID'S DATE INDEX CANNOT BE TRUSTED.

@@ -326,7 +326,12 @@ function checkLastStop(): void {
       }
     } catch { /* never fail */ }
   });
-  void markAlive(true);
+  // ⏱ TRIP LOG 2026-12-14 (the user: "Yes to all"): "in use" only when the app
+  // really starts on screen. An iPhone can start it in the BACKGROUND (to finish
+  // a background upload); marking that "in use" gave a false "stopped while in
+  // use" at the next open. In the background it is marked NOT in use (so the old
+  // mark is not reported twice); coming to the front marks it in use (below).
+  void markAlive(AppState.currentState !== 'background');
 }
 
 function start(): void {

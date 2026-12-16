@@ -11,6 +11,7 @@ import { listEvents, organiserChangePassword, joinEvent } from '../../lib/api';
 import { eventEndText } from '../../lib/eventEndDate';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
+import { ALBUM_EVENT_NAME } from '../../constants/albumEvent';
 import { useAlert } from '../../lib/useAlert';
 import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
@@ -202,6 +203,8 @@ export default function DashboardScreen() {
               here, and "BY INVITE ONLY" next to the name.] */}
           <View style={styles.marks}>
             {/* Invite only always at the far right (2026-12-10, the user: "Invite Only should always be on the right." -> "Yes"). */}
+            {/* 2026-12-16 (the user: "Yes to all"): first in the row, so Invite only stays at the far right. */}
+            {item.photographers_photos && <Text style={styles.mark}>{ALBUM_EVENT_NAME}</Text>}
             {item.view_only && <Text style={styles.mark}>View only</Text>}
             {item.is_closed && <Text style={styles.mark}>Invite only</Text>}
           </View>
@@ -347,7 +350,8 @@ headerTitle: { ...Typography.sectionHeading, color: Colors.white },
   },
   manageText: { fontSize: 13, color: '#888', fontWeight: '700' },
   // The setting marks at the bottom of the card (2026-12-10) — the old badge's look, normal case.
-  marks: { flexDirection: 'row', gap: 6 },
+  // 2026-12-16: may wrap to a second line when three marks do not fit beside "Tap to manage →".
+  marks: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', flexShrink: 1, marginLeft: 8 },
   mark: { fontSize: 11, fontWeight: '800', color: '#F4B832', borderWidth: 1, borderColor: '#F4B832', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
   openEventText: { fontSize: 13, fontWeight: '700', color: Colors.accent },
   empty: { alignItems: 'center', paddingTop: 60 },

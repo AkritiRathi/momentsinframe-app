@@ -63,6 +63,7 @@ import * as Notifications from 'expo-notifications';
 import { showPermissionDeniedAlert, shouldShowDeniedAlert } from '../lib/priming';
 import { useAppPermission } from '../lib/permissions';
 import { Colors } from '../constants/colors';
+import { ALBUM_EVENT_NAME } from '../constants/albumEvent';
 import { Typography } from '../constants/typography';
 import { useAlert, alertStyles } from '../lib/useAlert';
 import { useDeletePhotos } from '../lib/useDeletePhotos';
@@ -3581,6 +3582,9 @@ export default function EventScreen() {
             </View>
             <View style={styles.eventHeaderBody}>
               <Text style={styles.eventName}>{params.name || 'Event'}</Text>
+              {/* 2026-12-16 (the user: "Yes to all"): everyone sees that the event is
+                  Complete Event Photos — the My Events mark's look. */}
+              {photographersPhotos && <Text style={styles.eventTypeMark}>{ALBUM_EVENT_NAME}</Text>}
               {joinCode ? <Text style={styles.eventCode}>Event Code: {joinCode}</Text> : null}
               {expiresAt && (
                 <Text style={styles.eventMeta}>
@@ -3691,8 +3695,9 @@ export default function EventScreen() {
             {/* Every event while Find My Photos is on (2026-11-11, the user's
                 wording) — not for a Complete event photos guest whose photos are
                 not shown to all: their gallery message already says it. */}
+            {/* 2026-12-16 (the user: "Yes to all"): the line below shortened to fit one line. [Was: "Find your photos with a selfie: ⚙️ → My Settings → Find My Photos".] */}
             {findMyPhotosEnabled && !(ppGuest && photoVisibility !== 'all') && (
-              <Text style={styles.uploadHint}>Find your photos with a selfie: ⚙️ → My Settings → Find My Photos</Text>
+              <Text style={styles.uploadHint}>Find your photos: ⚙️ → My Settings → Find My Photos</Text>
             )}
             {uploadSummary && (
               <Text style={styles.uploadSummary}>{uploadSummary}</Text>
@@ -4848,6 +4853,8 @@ const styles = StyleSheet.create({
   eventHeaderBody: { alignItems: 'center' },
   eventName: { ...Typography.eventName, color: Colors.white, textAlign: 'center', marginBottom: 4 },
   eventCode: { fontSize: 12, color: '#888', textAlign: 'center', marginBottom: 2 },
+  // The My Events card mark (app/(master)/dashboard.tsx `mark`), under the event name.
+  eventTypeMark: { alignSelf: 'center', fontSize: 11, fontWeight: '800', color: '#F4B832', borderWidth: 1, borderColor: '#F4B832', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden', marginBottom: 6 },
   eventMeta: { fontSize: 12, color: '#888', textAlign: 'center', marginBottom: 2 },
   eventMetaSub: { fontSize: 12, color: '#666', textAlign: 'center' },
 

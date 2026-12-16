@@ -6,7 +6,9 @@
 
 // Renamed "Complete event photos" 2026-11-11 (the user: "Go with “Complete
 // event photos”"); was "Album event", before that "Photographer's photos".
-export const ALBUM_EVENT_NAME = 'Complete event photos';
+// 2026-12-16 (the user: "I want \"Complete Event Photos\" everywhere" → "Yes to all"; RULES X3c).
+// [Was: 'Complete event photos'.]
+export const ALBUM_EVENT_NAME = 'Complete Event Photos';
 
 // The bullets when an Album event is chosen / on.
 const COMMON = [
@@ -29,7 +31,7 @@ export const ALBUM_EVENT_BULLETS_NOT_CHOSEN = [...COMMON, 'This event was create
 // Settings is only mentioned once".)
 
 // Settings that do not apply in an Album event.
-export const ALBUM_EVENT_NOT_USED = 'Not used with Complete event photos.';
+export const ALBUM_EVENT_NOT_USED = 'Not used with Complete Event Photos.';
 
 // Manage Event → Admins, in a Complete event photos event (2026-11-12, the
 // user's "Yes"): Admins upload, only the Organiser deletes, View only is not

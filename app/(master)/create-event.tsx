@@ -16,6 +16,9 @@ import { useAlert } from '../../lib/useAlert';
 import { SwitchRow, BulletLines } from '../../components/SettingsRows';
 import { ALBUM_EVENT_NAME, ALBUM_EVENT_BULLETS_CREATE } from '../../constants/albumEvent';
 
+// Shown on both create pop-ups (2026-12-16): no route can rename an event.
+const NAME_CANNOT_CHANGE = 'The event name cannot be changed later.';
+
 function formatDisplay(date: Date): string {
   const dd = String(date.getDate()).padStart(2, '0');
   const mm = String(date.getMonth() + 1).padStart(2, '0');
@@ -226,9 +229,16 @@ export default function CreateEventScreen() {
 
             <View style={styles.divider} />
 
-            <TouchableOpacity style={styles.createBtn} onPress={handleCreate} disabled={loading}>
-              <Text style={styles.createBtnText}>{loading ? 'Creating...' : 'Create event →'}</Text>
-            </TouchableOpacity>
+            {/* 2026-12-16 (the user: "Cancel on the left and remove the arrow in the create
+                event button" → "Yes to both"): Cancel goes back like the ← at the top. */}
+            <View style={styles.bottomButtons}>
+              <TouchableOpacity style={styles.cancelBtn} onPress={() => router.back()} disabled={loading}>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.createBtn, styles.createBtnHalf]} onPress={handleCreate} disabled={loading}>
+                <Text style={styles.createBtnText}>{loading ? 'Creating...' : 'Create event'}</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -236,16 +246,18 @@ export default function CreateEventScreen() {
       <Modal visible={createStep === 'password'} transparent animationType="fade" onRequestClose={() => setCreateStep(null)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Verify your password</Text>
-            <Text style={styles.modalWarning}>
-              You are about to create <Text style={styles.modalStrong}>{name.trim()}</Text>.
-            </Text>
+            {/* 2026-12-16 (the user: "Yes for all"): heading "Create Event?" centred,
+                the name on its own line, the name-can't-change line, a label over the box. */}
+            <Text style={[styles.modalTitle, styles.modalTitleCenter]}>Create Event?</Text>
+            <Text style={styles.modalName}>{name.trim()}</Text>
+            <Text style={[styles.modalWarning, styles.modalNameNote]}>{NAME_CANNOT_CHANGE}</Text>
             {photographersPhotos && (
               <View style={{ marginBottom: 12 }}>
                 <Text style={styles.modalStrong}>{ALBUM_EVENT_NAME}</Text>
                 <BulletLines lines={ALBUM_EVENT_BULLETS_CREATE} size="large" />
               </View>
             )}
+            <Text style={styles.modalLabel}>Enter your password</Text>
             <TextInput
               style={styles.modalInput}
               value={password}
@@ -276,7 +288,8 @@ export default function CreateEventScreen() {
       <Modal visible={createStep === 'confirm'} transparent animationType="fade" onRequestClose={() => setCreateStep(null)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Create “{name.trim()}”?</Text>
+            <Text style={[styles.modalTitle, styles.modalTitleCenter]}>Create “{name.trim()}”?</Text>
+            <Text style={[styles.modalWarning, styles.modalNameNote]}>{NAME_CANNOT_CHANGE}</Text>
             <Text style={styles.modalWarning}>
               {ALBUM_EVENT_NAME}: <Text style={styles.modalStrong}>{photographersPhotos ? 'On' : 'Off'}</Text>
             </Text>
@@ -367,10 +380,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   createBtnText: { ...Typography.buttonText, color: Colors.background },
+  bottomButtons: { flexDirection: 'row', gap: 10 },
+  createBtnHalf: { flex: 1 },
+  cancelBtn: { flex: 1, borderWidth: 1.5, borderColor: '#333', borderRadius: 14, padding: 16, alignItems: 'center' },
+  cancelBtnText: { ...Typography.buttonText, color: '#999' },
+  modalNameNote: { color: Colors.accent },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', padding: 24 },
   modalCard: { width: '100%', backgroundColor: '#1C1C1C', borderRadius: 16, padding: 24, borderWidth: 0.5, borderColor: '#333' },
   modalTitle: { fontSize: 16, fontWeight: '800', color: Colors.white, marginBottom: 8 },
   modalWarning: { fontSize: 13, color: '#888780', lineHeight: 20, marginBottom: 12 },
+  modalTitleCenter: { textAlign: 'center' },
+  modalName: { fontSize: 15, fontWeight: '700', color: Colors.white, marginBottom: 6 },
+  modalLabel: { fontSize: 12, color: '#888780', marginBottom: 6 },
   modalStrong: { color: Colors.white, fontWeight: '700' },
   modalBullets: { fontSize: 13, color: Colors.white, lineHeight: 22 },
   modalBulletBlock: { marginBottom: 12 },

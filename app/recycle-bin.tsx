@@ -87,7 +87,7 @@ export default function RecycleBinScreen() {
   // (lib/dragAutoScroll.ts). The gesture is ALWAYS on (never switched on or off
   // mid-gesture) and does nothing outside select mode; it starts only on a
   // sideways move, so scrolling and tapping are unchanged.
-  const listRef = useRef<FlatList<RecycleBinPhoto>>(null);
+  const listRef = useRef<FlatList<BinRow>>(null);
   const listLayoutRef = useRef({ x: 0, y: 0, h: 0 });
   const listContainerRef = useRef<View>(null);
   const scrollOffsetRef = useRef(0);
@@ -115,15 +115,33 @@ export default function RecycleBinScreen() {
   // // Long-press pulse handles, one per photo tile (2026-12-08, components/LongPressPulse.tsx).
   // const pulseRefs = useRef(new Map<string, PulseHandle>());
 
-  // The photo under the finger: the grid is plain 3 columns of equal squares.
+  // The photo under the finger: 3 columns of equal squares.
+  // ⛔ Protected item 5 — changed 2026-12-16 ONLY to allow for the two headings (the
+  // user: "Yes to all", question 5): the list is "Deleted by you" (HEAD_H tall) + your
+  // rows, then "Deleted by Organiser / Admin …" (HEAD_H) + their rows. Your photos are
+  // first in `photos` (mineFirst), so an index counts through yours, then theirs. A
+  // finger on a heading counts as the nearest row, as above the first row always did.
+  // [Was: one plain grid — row = (y + scroll) / cell, index = row * 3 + column.]
   const indexAtPoint = (absX: number, absY: number): number | null => {
     const l = listLayoutRef.current;
     const c = cellRef.current;
-    const n = photosRef.current.length;
+    const list = photosRef.current;
+    const n = list.length;
     if (!c || n === 0) return null;
+    const nMine = list.filter(binMine).length;
     const col = Math.min(Math.max(Math.floor((absX - l.x) / c), 0), COLS - 1);
-    const row = Math.max(Math.floor((absY - l.y + scrollOffsetRef.current) / c), 0);
-    return Math.min(row * COLS + col, n - 1);
+    let y = absY - l.y + scrollOffsetRef.current;
+    if (nMine > 0) {
+      // "Deleted by you" is drawn only when the other part is there too (2026-12-16).
+      if (nMine < n) y -= HEAD_H;
+      const rowsMine = Math.ceil(nMine / COLS);
+      const row = Math.max(Math.floor(y / c), 0);
+      if (row < rowsMine || nMine === n) return Math.min(row * COLS + col, nMine - 1);
+      y -= rowsMine * c;
+    }
+    y -= HEAD_H;
+    const row = Math.max(Math.floor(y / c), 0);
+    return Math.min(nMine + row * COLS + col, n - 1);
   };
   const applyDragRange = (a: number, b: number) => {
     const next = new Set(committedRef.current);
@@ -219,7 +237,7 @@ export default function RecycleBinScreen() {
     try {
       const data = await getRecycleBin(slug);
       if (data?.error || !Array.isArray(data?.photos)) { failed(typeof data?.error === 'string' && data.error ? data.error : "Couldn't load. Please check your connection."); return; }
-      setPhotos(data.photos);
+      setPhotos(mineFirst(data.photos));
       setCanRestore(data?.canRestore !== false);
     } catch {
       failed("Couldn't load. Please check your connection.");
@@ -253,7 +271,7 @@ export default function RecycleBinScreen() {
       const changed = list.length !== shown.size || list.some(p => !shown.has(p.id));
       if (!changed || selectModeNowRef.current || viewerOpenRef.current) return;
       listRef.current?.scrollToOffset({ offset: 0, animated: false });
-      setPhotos(list);
+      setPhotos(mineFirst(list));
       setCanRestore(data.canRestore !== false);
     } catch { /* no connection: stay as it is */ }
   }
@@ -303,7 +321,16 @@ export default function RecycleBinScreen() {
         removeFromList(restored);
       }
       if (result?.error) { showAlert('Error', result.error); return; }
-      if (already.length > 0) {
+      // 2026-12-16 (the user: "Yes to all"): say how many were restored too — some
+      // restored + some already there: "Photos restored" with both counts; all
+      // restored (from the grid): a short "n photos restored."; none: as before.
+      const nPhotos = (n: number) => `${n} photo${n === 1 ? '' : 's'}`;
+      if (already.length > 0 && restored.length > 0) {
+        showAlert(
+          'Photos restored',
+          `${nPhotos(restored.length)} restored. ${nPhotos(already.length)} ${already.length === 1 ? 'is' : 'are'} already in the event, so ${already.length === 1 ? 'it stays' : 'they stay'} here.`,
+        );
+      } else if (already.length > 0) {
         showAlert(
           'Already in the event',
           already.length === 1
@@ -312,6 +339,7 @@ export default function RecycleBinScreen() {
         );
       } else if (restored.length > 0 && viewerIndex === null) {
         setSelectMode(false);
+        showAlert('Photos restored', `${nPhotos(restored.length)} restored.`);
       }
     } catch {
       showAlert('Something went wrong', 'Please try again.');
@@ -387,6 +415,8 @@ export default function RecycleBinScreen() {
     return ['', days];
   };
   const mineIds = photos.filter(isMine).map(p => p.id);
+  // The rows of the two parts, rebuilt only when the photos change (not on every drag tick).
+  const binRowList = useMemo(() => binRows(photos), [photos]);
   const selectedIds = [...selected];
   const allSelected = mineIds.length > 0 && selected.size === mineIds.length;
   const current = viewerIndex !== null ? photos[viewerIndex] : undefined;
@@ -469,12 +499,14 @@ export default function RecycleBinScreen() {
             }}
           >
           <GestureDetector gesture={dragGesture}>
+          {/* ⭐ TWO PARTS (2026-12-16, the user: "Yes to all"): "Deleted by you" + your
+              photos, then "Deleted by Organiser / Admin (cannot be restored)" + theirs;
+              a part with no photos shows nothing. Built as rows (binRows) so the headings
+              can span the width; each row of 3 starts with the same 2-px gap above it. */}
           <FlatList
             ref={listRef}
-            data={photos}
-            keyExtractor={p => p.id}
-            numColumns={COLS}
-            columnWrapperStyle={{ gap: GRID_GAP, marginTop: GRID_GAP }}
+            data={binRowList}
+            keyExtractor={row => row.key}
             contentContainerStyle={{ paddingBottom: 16 }}
             renderScrollComponent={renderBinScroll} /* 2026-12-09: the shared UI-thread scroll view */
             onScroll={e => {
@@ -489,11 +521,22 @@ export default function RecycleBinScreen() {
             }}
             scrollEventThrottle={16}
             onContentSizeChange={(_w, h) => { contentHeightRef.current = h; }}
-            renderItem={({ item, index }) => {
+            renderItem={({ item: row }) => {
+              if (row.head) {
+                return (
+                  <View style={styles.partHead}>
+                    <Text style={styles.partHeadText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{row.head}</Text>
+                  </View>
+                );
+              }
+              return (
+                <View style={styles.gridRow}>
+                  {(row.items ?? []).map(({ p: item, i: index }) => {
               const isSel = selected.has(item.id);
               const mine = isMine(item);
               return (
                 <PhotoTile
+                  key={item.id}
                   timed /* ⏱ TRIP LOG fix 4: viewing times */
                   photoId={item.id}
                   index={index}
@@ -544,6 +587,9 @@ export default function RecycleBinScreen() {
                     </View>
                   )}
                 </PhotoTile>
+              );
+                  })}
+                </View>
               );
             }}
           />
@@ -620,21 +666,58 @@ export default function RecycleBinScreen() {
   );
 }
 
-// "12 photos · 8 deleted by you · 3 by Organiser · 1 by an Admin" (2026-12-09).
+// "12 photos · 8 deleted by you · 4 deleted by Organiser / Admin" (2026-12-16, the user:
+// "Yes to all" — Organiser and Admin together; just "12 photos" when all are yours).
+// [Was (2026-12-09): "12 photos · 8 deleted by you · 3 by Organiser · 1 by an Admin".]
 function binCountLine(list: RecycleBinPhoto[]): string {
-  const org = list.filter(p => p.deletedBy === 'organiser').length;
-  const adm = list.filter(p => p.deletedBy === 'admin').length;
-  const mine = list.length - org - adm;
+  const others = list.filter(p => !binMine(p)).length;
+  const mine = list.length - others;
   const parts = [`${list.length} photo${list.length === 1 ? '' : 's'}`];
-  if (org === 0 && adm === 0) return parts[0];
-  const by: string[] = [];
-  if (mine > 0) by.push(`${mine} deleted by you`);
-  if (org > 0) by.push(`${org} ${by.length ? 'by' : 'deleted by'} Organiser`);
-  if (adm > 0) by.push(`${adm} ${by.length ? 'by' : 'deleted by'} an Admin`);
-  return [...parts, ...by].join(' · ');
+  if (others === 0) return parts[0];
+  if (mine > 0) parts.push(`${mine} deleted by you`);
+  parts.push(`${others} deleted by Organiser / Admin`);
+  return parts.join(' · ');
+}
+
+// The same test as isMine on the screen: a photo the Organiser or an Admin moved
+// here is read-only; everything else is this person's (incl. the Organiser's
+// "From Admin" photos, which the Organiser can restore — the user, 2026-12-16).
+function binMine(p: RecycleBinPhoto): boolean {
+  return p.deletedBy !== 'organiser' && p.deletedBy !== 'admin';
+}
+// Your photos first, then the others, each in the order the server sent them.
+function mineFirst(list: RecycleBinPhoto[]): RecycleBinPhoto[] {
+  return [...list.filter(binMine), ...list.filter(p => !binMine(p))];
+}
+// The heading's fixed height — the drag maths above counts on it (protected item 5).
+// 2026-12-16: 44 (was 34) for the bigger heading, the Event screen's date-heading style.
+const HEAD_H = 44;
+type BinRow = { key: string; head?: string; items?: { p: RecycleBinPhoto; i: number }[] };
+// The rows the list draws: a heading per part that has photos, then rows of 3.
+// `i` is the photo's place in `photos` (yours first), used by the viewer and the drag.
+function binRows(list: RecycleBinPhoto[]): BinRow[] {
+  const rows: BinRow[] = [];
+  const nMine = list.filter(binMine).length;
+  const part = (from: number, to: number, head: string, key: string) => {
+    if (to <= from) return;
+    if (head) rows.push({ key: `h-${key}`, head });
+    for (let s = from; s < to; s += COLS) {
+      rows.push({ key: `r-${key}-${s}`, items: list.slice(s, Math.min(s + COLS, to)).map((p, k) => ({ p, i: s + k })) });
+    }
+  };
+  // "Deleted by you" only when the other part is there too (2026-12-16, the user: "Yes to
+  // all" — the Organiser's bin never has another part: "why do we need a heading at all").
+  if (nMine === list.length) part(0, nMine, '', 'mine'); else part(0, nMine, 'Deleted by you', 'mine');
+  part(nMine, list.length, 'Deleted by Organiser / Admin (cannot be restored)', 'others');
+  return rows;
 }
 
 const styles = StyleSheet.create({
+  partHead: { height: HEAD_H, justifyContent: 'flex-end', paddingHorizontal: 12, paddingBottom: 6 },
+  // The Event screen's date-heading style (app/event.tsx dateHeaderText) — the user,
+  // 2026-12-16: "a little bigger and bold". [Was: 13, '600', grey.]
+  partHeadText: { fontSize: 15, fontWeight: '700', color: Colors.white },
+  gridRow: { flexDirection: 'row', gap: GRID_GAP, marginTop: GRID_GAP },
   countLine: { fontSize: 12, color: '#666', paddingHorizontal: 16, paddingBottom: 8 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 0.5, borderBottomColor: '#222' },
   title: { fontSize: 18, fontWeight: '700', color: Colors.white },

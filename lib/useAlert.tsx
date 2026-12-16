@@ -13,6 +13,7 @@ const KNOWN_HEADINGS = new Set([
   "Already reported", // 2026-12-14
   "Block User?", // 2026-12-15 (Manage Guests asks first)
   "Unblock User?", // 2026-12-15
+  "Photos restored", // 2026-12-16 (the Recycle bin restore message)
   "Some photos were deleted", // 2026-12-14 (the bell check, the user: "Yes to all")
   "Account not deleted",
   "Add Guest",

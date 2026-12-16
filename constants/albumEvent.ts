@@ -19,6 +19,9 @@ const COMMON = [
 export const ALBUM_EVENT_BULLETS_CREATE = [...COMMON, 'This cannot be changed after the event is created.'];
 // In Event Settings, once created.
 export const ALBUM_EVENT_BULLETS_SETTINGS = [...COMMON, 'Chosen when the event was created. It can\'t be changed.'];
+// In Event Settings of a NORMAL event (2026-12-16, the user: "Yes to all"): what
+// the mode would do, and that this event does not use it.
+export const ALBUM_EVENT_BULLETS_NOT_CHOSEN = [...COMMON, 'This event was created without it. It can\'t be changed.'];
 
 // (2026-11-16: the line under the switch when OFF — "Event settings can be
 // changed from Organiser login → Manage Event → Event Settings." — was removed;

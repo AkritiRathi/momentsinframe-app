@@ -2540,7 +2540,10 @@ export default function EventScreen() {
     if (retryNotifId) {
       await mergeUploadNotification(slug, retryNotifId, notifPayload, finalResults.filter(r => r.status !== 'cancelled').map(r => r.uri));
     } else {
-      await saveUploadNotification(slug, { timestamp: new Date().toISOString(), source: 'individual', ...notifPayload });
+      // 2026-12-16 (the user: "Yes to all"): the manual entry keeps how many photos
+      // were skipped as already uploaded too (Upload by date already did), so the
+      // bell line says it like the pop-up.
+      await saveUploadNotification(slug, { timestamp: new Date().toISOString(), source: 'individual', preSkipped: pickerPreSkipped, ...notifPayload });
     }
     await refreshNotifications();
     if (AppState.currentState !== 'active') {
@@ -4666,6 +4669,10 @@ export default function EventScreen() {
                 if (item.failedCount > 0) parts.push(`${item.failedCount} failed`);
                 let summary: string;
                 if (parts.length > 0) {
+                  // 2026-12-16 (the user: "Yes to all"): photos skipped before uploading as
+                  // already in the event are named too, as in the pop-up, so the line adds up
+                  // to the Total above it.
+                  if ((item.preSkipped ?? 0) > 0) parts.push(`${item.preSkipped} already uploaded`);
                   summary = parts.join(' · ');
                 } else if ((item.preSkipped ?? 0) > 0) {
                   summary = `${item.preSkipped} already uploaded, nothing new`;

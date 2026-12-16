@@ -20,7 +20,7 @@ import { useAlert } from '../../lib/useAlert';
 import SearchBox from '../../components/SearchBox';
 import { PersonLines } from '../../components/PersonLines';
 import { NavRow, SwitchRow, CardFooterRow, CardFooterSwitch, BulletLines, rowStyles } from '../../components/SettingsRows';
-import { ALBUM_EVENT_NAME, ALBUM_EVENT_BULLETS_SETTINGS, ALBUM_EVENT_NOT_USED, ALBUM_EVENT_ADMIN_PANEL_LINE, ALBUM_EVENT_ADMIN_POWERS } from '../../constants/albumEvent';
+import { ALBUM_EVENT_NAME, ALBUM_EVENT_BULLETS_SETTINGS, ALBUM_EVENT_BULLETS_NOT_CHOSEN, ALBUM_EVENT_NOT_USED, ALBUM_EVENT_ADMIN_PANEL_LINE, ALBUM_EVENT_ADMIN_POWERS } from '../../constants/albumEvent';
 
 // ⛔ ONE MATCH RULE FOR EVERY PEOPLE-SEARCH ON THIS SCREEN. Three lists use
 // it, so they cannot drift apart (app/manage-guests.tsx carries the same rule). It matches anything a row can DISPLAY: the
@@ -924,9 +924,9 @@ export default function EventDetailScreen() {
             show nothing - it should only expand when I press the name". */}
         <SwitchRow
           label={ALBUM_EVENT_NAME}
-          infoNode={photographersPhotos
-            ? <BulletLines lines={ALBUM_EVENT_BULLETS_SETTINGS} />
-            : <Text style={rowStyles.infoText}>Chosen when the event was created. It can't be changed.</Text>}
+          // 2026-12-16 (the user: "Yes to all"): a normal event shows the same
+          // bullets too, ending "This event was created without it…".
+          infoNode={<BulletLines lines={photographersPhotos ? ALBUM_EVENT_BULLETS_SETTINGS : ALBUM_EVENT_BULLETS_NOT_CHOSEN} />}
           infoOpen={openInfo === 'album'} onInfoPress={() => toggleInfo('album')}
           value={photographersPhotos}
           disabled

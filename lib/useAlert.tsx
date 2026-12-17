@@ -52,6 +52,9 @@ const KNOWN_HEADINGS = new Set([
   "Event expired",
   "Find My Photos",
   "Guest is blocked",
+  // 2026-12-16: Allowed Guests → From contacts, several at once (the user: "Yes to both").
+  "Discard your selection?",
+  "Couldn't unblock",
   "How would you like to download?",
   "How would you like your ZIP?",
   "Incorrect code",

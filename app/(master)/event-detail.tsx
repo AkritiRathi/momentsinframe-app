@@ -12,12 +12,17 @@ import { phoneDateString, pickerFarFuture } from '../../lib/pickerLimits';
 import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
 import { showPermissionDeniedAlert, shouldShowDeniedAlert } from '../../lib/priming';
 import { useAppPermission } from '../../lib/permissions';
-import { joinEvent, organiserLogin, extendEvent, deleteEvent, listCoadmins, addCoadmin, removeCoadmin, updateEventSettings, listAllowedGuests, addAllowedGuests, removeAllowedGuest, listJoinedGuestsForUser, setGuestBlocked, getFindMyPhotosStatus, getReportedCount, FindMyPhotosStatus } from '../../lib/api';
+import { joinEvent, organiserLogin, extendEvent, deleteEvent, listCoadmins, addCoadmin, removeCoadmin, updateEventSettings, listAllowedGuests, addAllowedGuests, removeAllowedGuests, listJoinedGuestsForUser, setGuestBlocked, getFindMyPhotosStatus, getReportedCount, FindMyPhotosStatus } from '../../lib/api';
 import { Colors } from '../../constants/colors';
 import { eventEndText } from '../../lib/eventEndDate';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
 import SearchBox from '../../components/SearchBox';
+import ContactMultiPicker, { PickedGuest } from '../../components/ContactMultiPicker';
+import SelectionBar, { SELECTION_BAR_SPACE } from '../../components/SelectionBar';
+import ConfirmListCard from '../../components/ConfirmListCard';
+import { sortPeople } from '../../lib/personOrder';
+import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-16) — remove after the trip
 import { PersonLines } from '../../components/PersonLines';
 import { NavRow, SwitchRow, CardFooterRow, CardFooterSwitch, BulletLines, rowStyles } from '../../components/SettingsRows';
 import { ALBUM_EVENT_NAME, ALBUM_EVENT_BULLETS_SETTINGS, ALBUM_EVENT_BULLETS_NOT_CHOSEN, ALBUM_EVENT_NOT_USED, ALBUM_EVENT_ADMIN_PANEL_LINE, ALBUM_EVENT_ADMIN_POWERS } from '../../constants/albumEvent';
@@ -60,7 +65,7 @@ type AllowedGuest = { phone: string; name: string | null; appName?: string | nul
 export default function EventDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { showAlert, alertOverlay } = useAlert();
+  const { showAlert, alertOverlay, isAlertVisible, backAlert } = useAlert();
   const params = useLocalSearchParams<{
     id: string; name: string; slug: string; join_code: string;
     created_at: string; expires_at: string; photo_count: string; total_size_bytes: string;
@@ -168,6 +173,13 @@ export default function EventDetailScreen() {
   const [coadminSearch, setCoadminSearch] = useState('');
   const [coadminListSearch, setCoadminListSearch] = useState('');
   const [allowedSearch, setAllowedSearch] = useState('');
+  // Allowed Guests → Remove several at once (2026-12-17, the user: "Yes to all"):
+  // a row's Remove MARKS the person (newest first); the shared bottom bar and one
+  // confirmation remove them all in one request.
+  const [removeMarks, setRemoveMarks] = useState<{ phone: string; name: string }[]>([]);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [removingGuests, setRemovingGuests] = useState(false);
+  const removingRef = useRef(false); // one removal per tap, even a very fast double tap (review fix 2026-12-17)
   // ⛔ DEFAULTS TO 'guest' SINCE 2026-10-20. 'coadmin' is no longer
   // displayable — its modals are gone — so starting there would mean a
   // future mistake produced a button that SILENTLY DID NOTHING. In a public
@@ -175,8 +187,6 @@ export default function EventDetailScreen() {
   // unreproducible. The only reachable value is now the only default.
   const [contactPickerMode, setContactPickerMode] = useState<'coadmin' | 'guest'>('guest');
   const [contactsList, setContactsList] = useState<PickerContact[]>([]);
-  const [contactSearch, setContactSearch] = useState('');
-  const [expandedContact, setExpandedContact] = useState<number | null>(null);
   const [showManualInput, setShowManualInput] = useState(false);
   const [manualInputMode, setManualInputMode] = useState<'coadmin' | 'guest'>('guest');
   const [manualPhone, setManualPhone] = useState('');
@@ -278,6 +288,14 @@ export default function EventDetailScreen() {
   }, [params.slug, params.organiserPhone]);
 
   useEffect(() => { if (isClosed) loadAllowedGuests(); }, [isClosed, loadAllowedGuests]);
+
+  // 2026-12-17 (the user: "the search box is cleared whenever a back button (x or
+  // android back) is pressed. This has to be universal."): a panel's search is
+  // emptied whenever the panel closes — by ×, Android Back or any other way out.
+  // (The contact page and Manage Guests start empty anyway: they are closed for good.)
+  useEffect(() => { if (!showGuestsPanel) { setAllowedSearch(''); setRemoveMarks([]); setConfirmingRemove(false); } }, [showGuestsPanel]);
+  useEffect(() => { if (!showCoadminPanel) setCoadminListSearch(''); }, [showCoadminPanel]);
+  useEffect(() => { if (!showCoadminPicker) setCoadminSearch(''); }, [showCoadminPicker]);
 
   const loadJoinedGuests = useCallback(async () => {
     const pw = await getOrganiserPassword();
@@ -687,18 +705,59 @@ export default function EventDetailScreen() {
       return;
     }
     setContactsList(processed);
-    setContactSearch('');
-    setExpandedContact(null);
     setContactPickerMode(mode);
     setShowContactPicker(true);
+    try { tripLine({ kind: 'button', op: 'contacts-open', n: { contacts: processed.length } }); } catch { /* never fail */ } // ⏱ TRIP LOG
+    // The ADDED / BLOCKED marks: read the latest lists when the page opens (2026-12-16, Point 2).
+    void loadAllowedGuests();
   }
 
   // ⛔ THE CONTACT PICKER IS GUESTS-ONLY NOW. Co-admins are chosen from the
   // people who have joined, so the 'coadmin' branch here could never run and
   // was removed on 2026-10-20 with the two modals it fed.
-  function handlePickerSelect(phone: string, name: string) {
-    setShowContactPicker(false);
-    confirmAddGuest(phone, name);
+  // 2026-12-16 (the user, Points 1-8 — project_allowed_guests_multi_select.md):
+  // several people at once. ONE add for every ticked number, then each ticked
+  // BLOCKED number is unblocked (the same step as "Unblock & Add"). Returns true
+  // when the add worked (the picker then closes); false keeps every tick.
+  async function addSelectedGuests(people: PickedGuest[]): Promise<boolean> {
+    if (!params.organiserPhone || people.length === 0) return false;
+    const pw = await getOrganiserPassword();
+    if (!pw) { setShowContactPicker(false); openOrganiserLoginExpired(router); return false; }
+    // Review fix (2026-12-16, the user: "Yes"): who is blocked is read FRESH here,
+    // as the one-at-a-time add does — the marks on the page may be out of date.
+    // If it cannot be read, nothing is added (a blocked person must never be
+    // added without the unblock, or they would quietly not appear).
+    let blockedNow: Set<string>;
+    try {
+      const fresh = await listJoinedGuestsForUser(params.slug, params.organiserPhone);
+      if (!fresh.guests) throw new Error('no list');
+      blockedNow = new Set(fresh.guests.filter(g => g.is_blocked).map(g => g.mobile));
+    } catch {
+      showAlert('Error', "Couldn't add. Please check your connection and try again.");
+      return false;
+    }
+    try {
+      const res = await addAllowedGuests(params.slug, params.organiserPhone, pw, people.map(p => ({ phone: p.phone, name: p.name })));
+      if (res?.error) { showAlert('Error', res.error); return false; }
+    } catch {
+      showAlert('Error', "Couldn't add. Please check your connection and try again.");
+      return false;
+    }
+    const notUnblocked: PickedGuest[] = [];
+    const unblocked: string[] = [];
+    for (const p of people.filter(x => blockedNow.has(x.phone))) {
+      try {
+        const r = await setGuestBlocked(params.slug, p.phone, false, params.organiserPhone, pw);
+        if (r?.error) notUnblocked.push(p); else unblocked.push(p.phone);
+      } catch { notUnblocked.push(p); }
+    }
+    if (unblocked.length) setJoinedGuests(prev => prev.map(g => unblocked.includes(g.mobile) ? { ...g, is_blocked: false } : g));
+    try { tripLine({ kind: 'button', op: 'contacts-added', n: { numbers: people.length, unblockFailed: notUnblocked.length }, fail: notUnblocked.length > 0 }); } catch { /* never fail */ } // ⏱ TRIP LOG
+    await loadAllowedGuests();
+    if (notUnblocked.length) {
+      showAlert("Couldn't unblock", `Added, but couldn't unblock:\n${notUnblocked.map(p => (p.name ? `${p.name} · ${p.phone}` : p.phone)).join('\n')}\n\nUnblock them in Manage Guests.`);
+    }
+    return true;
   }
 
   // ⛔ A CO-ADMIN IS CHOSEN FROM THE PEOPLE WHO HAVE ALREADY JOINED —
@@ -837,29 +896,47 @@ export default function EventDetailScreen() {
     }
   }
 
-  async function handleRemoveGuest(phone: string, name: string | null) {
-    showAlert(
-      `Remove ${name ?? phone}?`,
-      'They will no longer be able to access this event.',
-      [
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: async () => {
-            const pw = await getOrganiserPassword();
-            if (!pw) { openOrganiserLoginExpired(router); return; }
-            if (!params.organiserPhone) return;
-            const result = await removeAllowedGuest(params.slug, params.organiserPhone, pw, phone);
-            if (result.error) {
-              showAlert('Error', result.error);
-            } else {
-              await loadAllowedGuests();
-            }
-          },
-        },
-        { text: 'Cancel', style: 'cancel' },
-      ]
-    );
+  // ⭐ Remove several (2026-12-17, the user: "tapping the remove button opens a row at
+  // the bottom like select from contacts" → "Yes to all"). Remove marks / Undo unmarks.
+  function toggleRemoveMark(phone: string, name: string) {
+    if (removingGuests) return;
+    setRemoveMarks(prev => (prev.some(m => m.phone === phone) ? prev.filter(m => m.phone !== phone) : [{ phone, name }, ...prev]));
+  }
+
+  // Bar Cancel / × / Android Back with marks: ask first (as on the contact page).
+  function askDiscardRemove(thenClose: boolean) {
+    const n = removeMarks.length;
+    showAlert('Discard your selection?', `The ${n === 1 ? '1 guest' : `${n} guests`} you marked will not be removed.`, [
+      { text: 'Keep selecting', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: () => { setRemoveMarks([]); if (thenClose) setShowGuestsPanel(false); } },
+    ]);
+  }
+
+  function closeGuestsPanel() {
+    if (removingGuests) return;
+    if (removeMarks.length > 0) { askDiscardRemove(true); return; }
+    setShowGuestsPanel(false);
+  }
+
+  async function removeMarkedGuests() {
+    if (removingRef.current || removeMarks.length === 0 || !params.organiserPhone) return;
+    removingRef.current = true;
+    setRemovingGuests(true);
+    try {
+      const pw = await getOrganiserPassword();
+      if (!pw) { setConfirmingRemove(false); setShowGuestsPanel(false); openOrganiserLoginExpired(router); return; }
+      const result = await removeAllowedGuests(params.slug, params.organiserPhone, pw, removeMarks.map(m => m.phone));
+      if (result?.error) { setConfirmingRemove(false); showAlert('Error', result.error); return; }
+      setRemoveMarks([]);
+      setConfirmingRemove(false);
+      await loadAllowedGuests();
+    } catch {
+      setConfirmingRemove(false);
+      showAlert('Error', "Couldn't remove. Please check your connection and try again.");
+    } finally {
+      removingRef.current = false;
+      setRemovingGuests(false);
+    }
   }
 
   async function handleRemoveCoadmin(phone: string, name: string | null) {
@@ -891,14 +968,18 @@ export default function EventDetailScreen() {
   // the layout switches on how many guests there ARE, not how many match a
   // search — filtering to one result must not flip a 300-guest event into the
   // "single guest" layout.
-  const shownCoadmins = coadmins.filter(ca =>
-    matchesPersonSearch(coadminListSearch, ca.phone, guestContactMap[ca.phone], ca.appName, ca.name));
-  const shownAllowed = allowedGuests.filter(g =>
-    matchesPersonSearch(allowedSearch, g.phone, guestContactMap[g.phone], g.appName, (g as { name?: string }).name));
+  // A to Z: signed-in name first, then the contact name (lib/personOrder.ts, 2026-12-16).
+  const shownCoadmins = sortPeople(coadmins.filter(ca =>
+    matchesPersonSearch(coadminListSearch, ca.phone, guestContactMap[ca.phone], ca.appName, ca.name)),
+    { signedIn: ca => ca.appName || ca.name, contact: ca => guestContactMap[ca.phone], phone: ca => ca.phone });
+  const shownAllowed = sortPeople(allowedGuests.filter(g =>
+    matchesPersonSearch(allowedSearch, g.phone, guestContactMap[g.phone], g.appName, (g as { name?: string }).name)),
+    { signedIn: g => g.appName, contact: g => guestContactMap[g.phone], phone: g => g.phone });
   const blockedNotAllowed = joinedGuests.filter(jg =>
     jg.is_blocked && jg.mobile !== params.organiserPhone && !allowedGuests.some(ag => ag.phone === jg.mobile));
-  const shownBlockedNotAllowed = blockedNotAllowed.filter(jg =>
-    matchesPersonSearch(allowedSearch, jg.mobile, guestContactMap[jg.mobile], jg.name));
+  const shownBlockedNotAllowed = sortPeople(blockedNotAllowed.filter(jg =>
+    matchesPersonSearch(allowedSearch, jg.mobile, guestContactMap[jg.mobile], jg.name)),
+    { signedIn: jg => jg.name, contact: jg => guestContactMap[jg.mobile], phone: jg => jg.mobile });
 
   return (
     <SafeAreaView style={styles.container}>
@@ -1286,7 +1367,7 @@ export default function EventDetailScreen() {
               shownCoadmins.map(ca => {
                 const contactName = guestContactMap[ca.phone] ?? null;
                 // Signed-in name first, as in Manage Guests (the user, 2026-10-31).
-                const signedInName = ca.appName || ca.name || ca.phone;
+                const signedInName = ca.appName || ca.name; // signed-in name only; PersonLines shows "Not signed in yet" when none (2026-12-16)
                 const joined = joinedGuests.find(g => g.mobile === ca.phone);
                 // ⛔ BLOCKED STATUS COMES FROM `joinedGuests`, NOT FROM THE
                 // CO-ADMIN LIST. `event_coadmins` has no `is_blocked` column —
@@ -1394,12 +1475,12 @@ export default function EventDetailScreen() {
                   // Matches anything shown in the row: the name they registered
                   // with, the name in YOUR contacts, and the number. Typing what
                   // you can see on screen must find it.
-                  const shown = q
+                  const shown = sortPeople(q
                     ? eligible.filter(g =>
                         (g.name ?? '').toLowerCase().includes(q)
                         || (guestContactMap[g.mobile] ?? '').toLowerCase().includes(q)
                         || g.mobile.includes(q))
-                    : eligible;
+                    : eligible, { signedIn: g => g.name, contact: g => guestContactMap[g.mobile], phone: g => g.mobile });
                   // ⭐ Now unambiguous: nothing is filtered, so an empty list
                   // can ONLY mean nobody has joined. This sentence was false
                   // twice before (see above).
@@ -1447,7 +1528,7 @@ export default function EventDetailScreen() {
                             the badge alone says why the row does nothing. */}
                         <View style={styles.coadminInfo}>
                           <PersonLines
-                            name={g.name || g.mobile}
+                            name={g.name}
                             contactName={guestContactMap[g.mobile] ?? null}
                             phone={g.mobile}
                             photoCount={g.photo_count ?? 0}
@@ -1477,16 +1558,40 @@ export default function EventDetailScreen() {
 
       {/* Allowed Guests Panel */}
       {showGuestsPanel && (
-        <Modal visible animationType="slide" onRequestClose={() => setShowGuestsPanel(false)}>
+        <Modal
+          visible
+          animationType="slide"
+          onRequestClose={() => {
+            // Android Back: a pop-up on top keeps it; then the Remove confirmation; then the Discard question.
+            if (isAlertVisible) { backAlert(); return; }
+            if (confirmingRemove) { if (!removingGuests) setConfirmingRemove(false); return; }
+            closeGuestsPanel();
+          }}
+        >
           <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
             <View style={styles.panelHeader}>
               <Text style={styles.panelTitle}>Allowed Guests{allowedGuests.length > 0 ? ` (${allowedGuests.length})` : ''}</Text>
-              <TouchableOpacity onPress={() => setShowGuestsPanel(false)}>
+              <TouchableOpacity onPress={closeGuestsPanel}>
                 <Text style={styles.panelClose}>×</Text>
               </TouchableOpacity>
             </View>
             <Text style={styles.panelDesc}>Only guests on this list can join the event. Add guests by their phone number and they'll be able to enter the event code and join.</Text>
-            <SearchBox value={allowedSearch} onChangeText={setAllowedSearch} />
+            <SearchBox value={allowedSearch} onChangeText={setAllowedSearch} wrapStyle={styles.searchWrapNoLine} />
+            {/* 2026-12-16 (the user: "Yes to all"): "Add Guest" (no "+") under the search
+                box, always in view — it used to be at the very bottom of the list.
+                2026-12-17: right under the box; the dividing line now sits under Add Guest. */}
+            <View style={styles.addGuestBar}>
+              <TouchableOpacity
+                style={[styles.btn, { flex: 0, borderColor: Colors.accent, opacity: addingGuest ? 0.5 : 1 }]}
+                onPress={handleAddGuest}
+                disabled={addingGuest}
+              >
+                {addingGuest
+                  ? <ActivityIndicator color={Colors.accent} />
+                  : <Text style={[styles.btnText, { color: Colors.accent }]}>Add Guest</Text>
+                }
+              </TouchableOpacity>
+            </View>
             <ScrollView contentContainerStyle={styles.panelScroll}>
               {allowedGuestsLoading ? (
                 <ActivityIndicator color={Colors.accent} style={{ marginVertical: 20 }} />
@@ -1516,16 +1621,22 @@ export default function EventDetailScreen() {
                         const contactName = guestContactMap[g.phone] ?? null;
                         // Signed-in name first, as in Manage Guests (the user,
                         // 2026-10-31). Someone who has not signed in yet has no
-                        // signed-in name: the name typed when adding them, else
-                        // the number.
-                        const signedInName = g.appName || g.name || g.phone;
+                        // signed-in name: PersonLines shows "Not signed in yet"
+                        // (2026-12-16, the user: "Yes to all" — it used to fall back
+                        // to the name added with, the same as line 2).
+                        const signedInName = g.appName;
+                        const marked = removeMarks.some(m => m.phone === g.phone);
                         return (
                           <View key={g.phone} style={styles.coadminRow}>
-                            <View style={styles.coadminInfo}>
+                            <View style={[styles.coadminInfo, marked && styles.markedRow]}>
                               <PersonLines name={signedInName} contactName={contactName} phone={g.phone} photoCount={g.photo_count ?? 0} />
                             </View>
-                            <TouchableOpacity style={styles.removeBtn} onPress={() => handleRemoveGuest(g.phone, g.name)}>
-                              <Text style={styles.removeBtnText}>Remove</Text>
+                            {/* Remove marks the person; Undo unmarks (2026-12-17). */}
+                            <TouchableOpacity
+                              style={marked ? styles.undoBtn : styles.removeBtn}
+                              onPress={() => toggleRemoveMark(g.phone, signedInName || contactName || 'Not signed in yet')}
+                            >
+                              <Text style={marked ? styles.undoBtnText : styles.removeBtnText}>{marked ? 'Undo' : 'Remove'}</Text>
                             </TouchableOpacity>
                           </View>
                         );
@@ -1538,7 +1649,7 @@ export default function EventDetailScreen() {
                       return (
                         <View key={jg.mobile} style={styles.coadminRow}>
                           <View style={styles.coadminInfo}>
-                            <PersonLines name={jg.name || jg.mobile} contactName={contactName} phone={jg.mobile} photoCount={jg.photo_count ?? 0} blocked />
+                            <PersonLines name={jg.name} contactName={contactName} phone={jg.mobile} photoCount={jg.photo_count ?? 0} blocked />
                           </View>
                           <TouchableOpacity
                             style={[styles.removeBtn, { backgroundColor: 'rgba(34,197,94,0.15)', borderColor: 'rgba(34,197,94,0.5)' }]}
@@ -1581,17 +1692,31 @@ export default function EventDetailScreen() {
                   }
                 </>
               )}
-              <TouchableOpacity
-                style={[styles.btn, { marginTop: 12, borderColor: Colors.accent, opacity: addingGuest ? 0.5 : 1 }]}
-                onPress={handleAddGuest}
-                disabled={addingGuest}
-              >
-                {addingGuest
-                  ? <ActivityIndicator color={Colors.accent} />
-                  : <Text style={[styles.btnText, { color: Colors.accent }]}>+ Add Guest</Text>
-                }
-              </TouchableOpacity>
+              {removeMarks.length > 0 && <View style={{ height: SELECTION_BAR_SPACE }} />}
             </ScrollView>
+            {removeMarks.length > 0 && (
+              <SelectionBar
+                names={removeMarks.map(m => m.name)}
+                actionLabel={`Remove ${removeMarks.length === 1 ? '1 guest' : `${removeMarks.length} guests`}`}
+                danger
+                onCancel={() => askDiscardRemove(false)}
+                onAction={() => setConfirmingRemove(true)}
+                bottomInset={insets.bottom}
+              />
+            )}
+            {confirmingRemove && (
+              <ConfirmListCard
+                title={`Remove ${removeMarks.length === 1 ? '1 guest' : `${removeMarks.length} guests`}?`}
+                subtitle="They will no longer be able to access this event."
+                people={[...removeMarks].sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' })).map(m => ({ name: m.name, numbers: [{ phone: m.phone }] }))}
+                actionLabel={`Remove ${removeMarks.length === 1 ? '1 guest' : `${removeMarks.length} guests`}`}
+                busyLabel="Removing..."
+                busy={removingGuests}
+                danger
+                onAction={removeMarkedGuests}
+                onCancel={() => setConfirmingRemove(false)}
+              />
+            )}
             <Modal visible={showManualInput && manualInputMode === 'guest'} animationType="fade" transparent onRequestClose={() => setShowManualInput(false)}>
               <View style={styles.manualOverlay}>
                 <View style={styles.manualCard}>
@@ -1638,42 +1763,22 @@ export default function EventDetailScreen() {
               </View>
             </Modal>
             {/* Contact Picker — nested inside guest modal so iOS can stack it */}
-            <Modal visible={showContactPicker && contactPickerMode === 'guest'} animationType="slide" onRequestClose={() => setShowContactPicker(false)}>
-              <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-                <View style={styles.panelHeader}>
-                  <Text style={styles.panelTitle}>Select Contact</Text>
-                  <TouchableOpacity onPress={() => setShowContactPicker(false)}>
-                    <Text style={styles.panelClose}>×</Text>
-                  </TouchableOpacity>
-                </View>
-                <SearchBox
-                  value={contactSearch}
-                  onChangeText={t => { setContactSearch(t); setExpandedContact(null); }}
-                  hint="Search by name…"
-                />
-                <ScrollView contentContainerStyle={styles.panelScroll}>
-                  {contactsList
-                    .filter(c => c.name.toLowerCase().includes(contactSearch.toLowerCase()))
-                    .map((contact, i) => (
-                      <View key={i} style={styles.pickerContact}>
-                        <TouchableOpacity
-                          style={styles.pickerNameRow}
-                          onPress={() => setExpandedContact(expandedContact === i ? null : i)}
-                        >
-                          <Text style={styles.pickerName}>{contact.name || contact.phones[0]}</Text>
-                          <Text style={styles.pickerChevron}>{expandedContact === i ? '▲' : '▼'}</Text>
-                        </TouchableOpacity>
-                        {expandedContact === i && contact.phones.map((phone, j) => (
-                          <TouchableOpacity key={j} style={styles.pickerPhoneRow} onPress={() => handlePickerSelect(phone, contact.name)}>
-                            <Text style={styles.pickerPhone}>{phone}</Text>
-                          </TouchableOpacity>
-                        ))}
-                      </View>
-                    ))}
-                </ScrollView>
-                {alertOverlay}
-              </View>
-            </Modal>
+            {/* 2026-12-16: several people at once (components/ContactMultiPicker.tsx). Mounted
+                only while open, so every opening starts with nothing ticked (Point 8). */}
+            {showContactPicker && contactPickerMode === 'guest' && (
+              <ContactMultiPicker
+                contacts={contactsList}
+                allowedPhones={new Set(allowedGuests.map(g => g.phone))}
+                blockedPhones={new Set(joinedGuests.filter(g => g.is_blocked).map(g => g.mobile))}
+                ownPhone={params.organiserPhone ?? ''}
+                onClose={() => setShowContactPicker(false)}
+                onAdd={addSelectedGuests}
+                showAlert={showAlert}
+                alertOverlay={alertOverlay}
+                alertVisible={isAlertVisible}
+                backAlert={backAlert}
+              />
+            )}
             {alertOverlay}
             {/* "From contacts" asks for permission from INSIDE this panel, so the
                 priming screen must be rendered in here too — a modal will not
@@ -1744,11 +1849,16 @@ const styles = StyleSheet.create({
     borderWidth: 0.5, borderColor: '#2A2A2A',
   },
   coadminInfo: { flex: 1 },
+  addGuestBar: { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 12, borderBottomWidth: 0.5, borderBottomColor: '#222' },
+  searchWrapNoLine: { paddingHorizontal: 16, paddingVertical: 10 },
   coadminName: { fontSize: 14, fontWeight: '700', color: Colors.white },
   coadminPhone: { fontSize: 12, color: Colors.textMuted, marginTop: 2 },
   coadminBadge: { fontSize: 11, fontWeight: '700', color: Colors.accent, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 0.5, borderColor: Colors.accent, overflow: 'hidden' },
   removeBtn: { paddingHorizontal: 10, paddingVertical: 6, backgroundColor: 'rgba(229,57,53,0.1)', borderRadius: 6, borderWidth: 0.5, borderColor: 'rgba(229,57,53,0.4)' },
   removeBtnText: { fontSize: 12, fontWeight: '700', color: '#E53935' },
+  undoBtn: { paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#252525', borderRadius: 6, borderWidth: 0.5, borderColor: '#444' },
+  undoBtnText: { fontSize: 12, fontWeight: '700', color: '#BBB' },
+  markedRow: { opacity: 0.45 },
   addCoadminBtn: { flex: 0, marginTop: 4, borderColor: Colors.accent },
   divider: { height: 0.5, backgroundColor: '#222', marginVertical: 20 },
   bottomBtnRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
@@ -1775,15 +1885,8 @@ const styles = StyleSheet.create({
   panelClose: { fontSize: 28, color: Colors.textMuted, paddingHorizontal: 4 },
   panelDesc: { fontSize: 13, color: Colors.textMuted, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, lineHeight: 19 },
   panelScroll: { padding: 16, gap: 8 },
-  pickerContact: { borderBottomWidth: 0.5, borderBottomColor: '#1E1E1E' },
   pickerBadgeRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 4 },
   pickerBadgeText: { flex: 1 },
-  pickerPhoneLine: { flexDirection: 'row', alignItems: 'center' },
-  pickerNameRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 4 },
-  pickerName: { fontSize: 15, fontWeight: '700', color: Colors.white, flex: 1 },
-  pickerChevron: { fontSize: 11, color: Colors.textMuted, marginLeft: 8 },
-  pickerPhoneRow: { paddingVertical: 10, paddingLeft: 16, paddingRight: 4, backgroundColor: '#141414' },
-  pickerPhone: { fontSize: 14, color: Colors.accent },
   manualOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', paddingHorizontal: 24 },
   manualCard: { backgroundColor: '#1A1A1A', borderRadius: 16, padding: 24, gap: 16 },
   manualTitle: { fontSize: 16, fontWeight: '700', color: Colors.white },

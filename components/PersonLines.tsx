@@ -12,9 +12,15 @@ import { Colors } from '../constants/colors';
 // picker, so the lists cannot describe the same person differently again
 // (Allowed Guests and the Admins panel had lines 1 and 2 swapped).
 // Dimmed means exactly one thing: blocked.
+// ⭐ 2026-12-16 (the user: "Yes to all"): line 1 is decided HERE, once — every
+// list passes only the name the person signed in with; none → "Not signed in
+// yet" in the same white bold (it used to fall back, per screen, to the name
+// they were added with — then lines 1 and 2 said the same). A long name wraps
+// and "· N photos" moves under it, never over a button beside the row.
 
 type Props = {
-  name: string;
+  /** The name they SIGNED IN with; empty / null → "Not signed in yet". */
+  name?: string | null;
   contactName?: string | null;
   phone: string;
   /** Leave out to show no photo count. */
@@ -28,11 +34,11 @@ type Props = {
 };
 
 export function PersonLines({ name, contactName, phone, photoCount, blocked, removed, nameStyle, subStyle }: Props) {
-  const nameText = <Text style={[styles.name, nameStyle, blocked && styles.blocked]}>{name}</Text>;
+  const nameText = <Text style={[styles.name, nameStyle, blocked && styles.blocked]}>{name?.trim() ? name : 'Not signed in yet'}</Text>;
   return (
     <>
       {photoCount != null ? (
-        <View style={styles.line}>
+        <View style={styles.nameLine}>
           {nameText}
           <Text style={[styles.sub, { marginLeft: 6 }, subStyle, blocked && styles.blocked]}>· {photoCount} {photoCount === 1 ? 'photo' : 'photos'}</Text>
         </View>
@@ -49,7 +55,8 @@ export function PersonLines({ name, contactName, phone, photoCount, blocked, rem
 
 const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center' },
-  name: { fontSize: 14, fontWeight: '700', color: Colors.white },
+  nameLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
+  name: { fontSize: 14, fontWeight: '700', color: Colors.white, flexShrink: 1 },
   sub: { fontSize: 12, color: Colors.textMuted, marginTop: 2 },
   blocked: { color: Colors.textMuted },
   badge: { fontSize: 10, fontWeight: '800', color: '#E53935' },

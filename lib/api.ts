@@ -768,6 +768,12 @@ export async function removeAllowedGuest(slug: string, organiserPhone: string, o
   return orNoConnection(del(`/api/native/events/${slug}/allowed-guests`, { organiserPhone, organiserPassword, phone }, ORGANISER_MS));
 }
 
+// 2026-12-17 (the user: "Yes to all"): several numbers in ONE request (server
+// accepts `phones` since onealbum-trial 6f2ceca); each is marked REMOVED as one is.
+export async function removeAllowedGuests(slug: string, organiserPhone: string, organiserPassword: string, phones: string[]) {
+  return orNoConnection(del(`/api/native/events/${slug}/allowed-guests`, { organiserPhone, organiserPassword, phones }, ORGANISER_MS));
+}
+
 export async function clearAllowedGuests(slug: string, organiserPhone: string, organiserPassword: string) {
   return del(`/api/native/events/${slug}/allowed-guests`, { organiserPhone, organiserPassword });
 }

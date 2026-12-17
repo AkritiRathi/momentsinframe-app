@@ -29,6 +29,7 @@ import { Colors } from '../constants/colors';
 import { useAlert } from '../lib/useAlert';
 import SearchBox from '../components/SearchBox';
 import { PersonLines } from '../components/PersonLines';
+import { sortPeople } from '../lib/personOrder';
 
 type Guest = {
   name: string;
@@ -184,8 +185,12 @@ export default function ManageGuestsScreen() {
   // ⚠ A filtered COPY. `guests` keeps its real length, because the layout
   // below switches on how many guests there ARE — filtering to one result
   // must not flip a 300-guest event into the "single guest" layout.
-  const shown = guests.filter(g =>
-    matchesPersonSearch(search, g.mobile, contactMap[g.mobile], g.name));
+  // Organiser, then Admins, then guests (as before); inside each group A to Z —
+  // signed-in name first, then the contact name (lib/personOrder.ts, 2026-12-16).
+  const roleRank: Record<string, number> = { organiser: 0, coadmin: 1, user: 2 };
+  const shown = [0, 1, 2].flatMap(rank => sortPeople(
+    guests.filter(g => (roleRank[g.role] ?? 2) === rank && matchesPersonSearch(search, g.mobile, contactMap[g.mobile], g.name)),
+    { signedIn: g => g.name, contact: g => contactMap[g.mobile], phone: g => g.mobile }));
 
   // ⭐ UNKNOWN USER row (2026-12-02, the user: line 1 "Unknown User · <people> ·
   // <n> photos", line 2 "Deleted Accounts", the number line empty, no Block).
@@ -238,7 +243,7 @@ export default function ManageGuestsScreen() {
           <>
             {guests.map(guest => {
               const contactName = contactMap[guest.mobile] ?? null;
-              const appName = guest.name || guest.mobile;
+              const appName = guest.name; // line 1 = the signed-in name only (PersonLines decides the rest, 2026-12-16)
               return (
                 <TouchableOpacity key={guest.mobile} style={styles.row} activeOpacity={0.7}
                   onPress={() => router.push({ pathname: '/guest-uploads', params: { slug: params.slug, adminPhone: params.userMobile || params.adminPhone || '', viewerRole: params.viewerRole, guestMobile: guest.mobile, guestName: guest.name || guest.mobile, guestRole: guest.role, guestContactName: contactMap[guest.mobile] ?? '', eventName: params.eventName ?? '' } })}>
@@ -257,7 +262,7 @@ export default function ManageGuestsScreen() {
           <>
           {shown.map(guest => {
             const contactName = contactMap[guest.mobile] ?? null;
-            const appName = guest.name || guest.mobile;
+            const appName = guest.name; // line 1 = the signed-in name only (PersonLines decides the rest, 2026-12-16)
             return (
               <TouchableOpacity key={guest.mobile} style={[styles.row, guest.is_blocked && styles.blockedRow]} activeOpacity={0.7}
                 onPress={() => router.push({ pathname: '/guest-uploads', params: { slug: params.slug, adminPhone: params.userMobile || params.adminPhone || '', viewerRole: params.viewerRole, guestMobile: guest.mobile, guestName: guest.name || guest.mobile, guestRole: guest.role, guestContactName: contactMap[guest.mobile] ?? '', eventName: params.eventName ?? '' } })}>

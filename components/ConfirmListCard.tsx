@@ -7,6 +7,7 @@
 // over an open one on iPhone). Cancel keeps every selection.
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../constants/colors';
+import { POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
 
 export type ConfirmPerson = { name: string; numbers: { phone: string; note?: string }[] };
 
@@ -62,11 +63,11 @@ const styles = StyleSheet.create({
   name: { fontSize: 14, fontWeight: '700', color: Colors.white },
   phone: { fontSize: 13, color: Colors.textMuted, lineHeight: 19 },
   note: { fontSize: 12, fontWeight: '700', color: Colors.danger },
-  action: { backgroundColor: Colors.accent, borderRadius: 10, padding: 13, alignItems: 'center', marginBottom: 8 },
-  actionText: { fontSize: 15, fontWeight: '800', color: Colors.background },
+  action: { backgroundColor: Colors.accent, borderRadius: 10, padding: 13, alignItems: 'center', marginBottom: 8, borderColor: Colors.accent, ...POPUP_BUTTON },
+  actionText: { fontSize: 15, fontWeight: '800', color: Colors.background, ...POPUP_BUTTON_TEXT },
   danger: { backgroundColor: 'rgba(229,57,53,0.12)', borderWidth: 1, borderColor: Colors.danger },
   dangerText: { color: Colors.danger },
-  cancel: { borderWidth: 1.5, borderColor: '#333', borderRadius: 10, padding: 13, alignItems: 'center' },
-  cancelText: { fontSize: 15, fontWeight: '700', color: '#999' },
+  cancel: { borderWidth: 1.5, borderColor: '#333', borderRadius: 10, padding: 13, alignItems: 'center', ...POPUP_BUTTON, ...QUIET_BUTTON },
+  cancelText: { fontSize: 15, fontWeight: '700', color: '#999', ...POPUP_BUTTON_TEXT },
   dim: { opacity: 0.5 },
 });

@@ -16,6 +16,8 @@ import {
   organiserResetPassword, sendOtp, verifyOtp,
   getMyEmail, sendEmailCode, checkEmailCode, removeMyEmail,
 } from '../lib/api';
+import ButtonRow from './ButtonRow';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT, POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
 
 // ⭐ YOUR DETAILS — a full page that slides in (2026-12-05, the user's "Yes"
 // to the Your Details plan, points 1, 2 and 5; memory
@@ -379,7 +381,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
           {!error && !!notice && <Text style={styles.notice}>{notice}</Text>}
           {!!pwDone && <Text style={styles.notice}>{pwDone}</Text>}
 
-          <View style={styles.buttons}>
+          <ButtonRow style={styles.buttons}>
             <TouchableOpacity style={styles.logoutBtn} onPress={() => leave('logout')}>
               <Text style={styles.logoutText}>Logout</Text>
             </TouchableOpacity>
@@ -395,7 +397,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
             >
               <Text style={styles.okText}>{changed ? 'Confirm' : 'Ok'}</Text>
             </TouchableOpacity>
-          </View>
+          </ButtonRow>
           <TouchableOpacity style={styles.deleteBtn} onPress={() => leave('delete')}>
             <Text style={styles.deleteText}>Delete Account</Text>
           </TouchableOpacity>
@@ -510,24 +512,24 @@ const styles = StyleSheet.create({
   inputMissing: { borderColor: Colors.danger, borderWidth: 1 },
   notice: { marginTop: 14, fontSize: 14, color: Colors.accent, lineHeight: 20 },
   buttons: { flexDirection: 'row', gap: 8, marginTop: 24, marginBottom: 8 },
-  logoutBtn: { flex: 1, backgroundColor: '#2A2A2A', borderWidth: 1, borderColor: 'rgba(229,57,53,0.6)', borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
-  logoutText: { fontSize: 15, fontWeight: '700', color: Colors.danger },
-  okBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  okText: { fontSize: 15, fontWeight: '700', color: Colors.background },
-  deleteBtn: { backgroundColor: Colors.danger, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  deleteText: { fontSize: 15, fontWeight: '800', color: Colors.white },
+  logoutBtn: { flex: 1, backgroundColor: '#2A2A2A', borderWidth: 1, borderColor: 'rgba(229,57,53,0.6)', borderRadius: 12, paddingVertical: 13, alignItems: 'center', ...PAGE_BUTTON },
+  logoutText: { fontSize: 15, fontWeight: '700', color: Colors.danger, ...PAGE_BUTTON_TEXT },
+  okBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 12, paddingVertical: 14, alignItems: 'center', borderColor: Colors.accent, ...PAGE_BUTTON },
+  okText: { fontSize: 15, fontWeight: '700', color: Colors.background, ...PAGE_BUTTON_TEXT },
+  deleteBtn: { backgroundColor: Colors.danger, borderRadius: 12, paddingVertical: 14, alignItems: 'center', borderColor: Colors.danger, ...PAGE_BUTTON },
+  deleteText: { fontSize: 15, fontWeight: '800', color: Colors.white, ...PAGE_BUTTON_TEXT },
   overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', padding: 24 },
   box: { backgroundColor: '#1C1C1C', borderRadius: 16, padding: 24, borderWidth: 0.5, borderColor: '#333' },
   boxTitle: { fontSize: 18, fontWeight: '600', color: Colors.white, textAlign: 'center', marginBottom: 12 },
   changeLine: { fontSize: 15, color: '#ccc', lineHeight: 21, marginBottom: 8 },
   changeFrom: { color: Colors.textMuted },
   changeTo: { color: Colors.white, fontWeight: '700' },
-  primary: { backgroundColor: Colors.accent, borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 12 },
-  primaryText: { fontSize: 16, fontWeight: '600', color: Colors.background },
-  secondary: { backgroundColor: '#2a2a2a', borderWidth: 0.5, borderColor: '#3a3a3a', borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 8 },
-  secondaryText: { fontSize: 16, fontWeight: '600', color: Colors.white },
-  tertiary: { borderWidth: 0.5, borderColor: '#2a2a2a', borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 8 },
-  tertiaryText: { fontSize: 16, color: Colors.textMuted },
+  primary: { backgroundColor: Colors.accent, borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 12, borderColor: Colors.accent, ...POPUP_BUTTON },
+  primaryText: { fontSize: 16, fontWeight: '600', color: Colors.background, ...POPUP_BUTTON_TEXT },
+  secondary: { backgroundColor: '#2a2a2a', borderWidth: 0.5, borderColor: '#3a3a3a', borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 8, ...POPUP_BUTTON },
+  secondaryText: { fontSize: 16, fontWeight: '600', color: Colors.white, ...POPUP_BUTTON_TEXT },
+  tertiary: { borderWidth: 0.5, borderColor: '#2a2a2a', borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 8, ...POPUP_BUTTON, ...QUIET_BUTTON },
+  tertiaryText: { fontSize: 16, color: Colors.textMuted, ...POPUP_BUTTON_TEXT },
   // The password pop-up: the old My Events ⚙️ "Change Organiser Password" look.
   pwTitle: { fontSize: 15, fontWeight: '700', color: Colors.white, marginBottom: 16 },
   pwText: { fontSize: 14, color: Colors.textMuted, lineHeight: 20, marginBottom: 12 },

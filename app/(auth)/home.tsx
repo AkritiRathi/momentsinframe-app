@@ -24,6 +24,7 @@ import { Chevron } from '../../components/NavIcons';
 import { WaitCover } from '../../components/WaitLine';
 import { QUICK_WAIT_MS, NO_CONNECTION } from '../../lib/api';
 import AppIcon from '../../components/AppIcons';
+import { POPUP_BUTTON, POPUP_BUTTON_TEXT } from '../../constants/buttons';
 // ⭐ 2026-12-12 ([thumb-cache-name], the user: "on logout and Delete account
 // only" → "Yes for all"): empty the app's photo store (small + full-screen
 // copies) when the person logs out or deletes the account, so no event photos
@@ -604,16 +605,18 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
+    borderColor: '#2A2A2A', ...POPUP_BUTTON,
   },
-  logoutBtnText: { fontSize: 15, fontWeight: '700', color: Colors.danger },
+  logoutBtnText: { fontSize: 15, fontWeight: '700', color: Colors.danger, ...POPUP_BUTTON_TEXT },
   okBtn: {
     flex: 1,
     backgroundColor: Colors.accent,
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
+    borderColor: Colors.accent, ...POPUP_BUTTON,
   },
-  okBtnText: { fontSize: 15, fontWeight: '700', color: '#0F0F0F' },
+  okBtnText: { fontSize: 15, fontWeight: '700', color: '#0F0F0F', ...POPUP_BUTTON_TEXT },
   // Logout (2026-11-10, the user's "Yes for both"): dark fill, red outline,
   // bold red text. Its own piece, so the Cancel button sharing logoutBtn is unchanged.
   // paddingVertical 13 (not 14) + the 1-point outline = exactly OK's height.

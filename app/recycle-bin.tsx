@@ -23,6 +23,7 @@ import { useAlert } from '../lib/useAlert';
 import { getRecycleBin, recycleBinRestore, recycleBinDeletePermanently, RecycleBinPhoto } from '../lib/api';
 import { markGalleryRestored } from '../lib/galleryRefresh';
 import AppIcon from '../components/AppIcons';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT } from '../constants/buttons';
 import { perfView } from '../lib/perf'; // ⏱ TRIP LOG fix 4 (2026-12-12) — remove after the trip
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
@@ -754,11 +755,11 @@ const styles = StyleSheet.create({
   selBtn: { borderWidth: 0.5, borderColor: '#333', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9 },
   selBtnText: { fontSize: 13, color: Colors.textMuted },
   barRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  restoreBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
-  restoreText: { fontSize: 15, fontWeight: '700', color: Colors.background },
+  restoreBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 12, paddingVertical: 13, alignItems: 'center', borderColor: Colors.accent, ...PAGE_BUTTON },
+  restoreText: { fontSize: 15, fontWeight: '700', color: Colors.background, ...PAGE_BUTTON_TEXT },
   // Solid red, bold white text (2026-11-10, the user's "Yes") — like Continue.
-  deleteBtn: { flex: 1, backgroundColor: Colors.danger, borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
-  deleteText: { fontSize: 15, fontWeight: '800', color: '#fff' },
+  deleteBtn: { flex: 1, backgroundColor: Colors.danger, borderRadius: 12, paddingVertical: 13, alignItems: 'center', borderColor: Colors.danger, ...PAGE_BUTTON },
+  deleteText: { fontSize: 15, fontWeight: '800', color: '#fff', ...PAGE_BUTTON_TEXT },
   busy: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.4)', alignItems: 'center', justifyContent: 'center' },
   viewerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 8 },
   viewerCounter: { fontSize: 15, color: Colors.white, fontWeight: '600' },

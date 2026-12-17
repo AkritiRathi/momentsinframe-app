@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Modal, View, Text, TouchableOpacity, Image, StyleSheet, Dimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/colors';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
 
 // ⭐ "MISSING FROM DOWNLOAD" VIEWER — ONE FOR THE THREE SCREENS (2026-12-07,
 // [universal-zip] decision (a), the user's "Yes": View + Retry on all three).
@@ -110,6 +111,6 @@ const styles = StyleSheet.create({
   navBtn: { paddingVertical: 10, paddingHorizontal: 16 },
   navBtnText: { fontSize: 15, color: Colors.accent, fontWeight: '600' },
   actions: { paddingHorizontal: 20, paddingBottom: 32, gap: 10 },
-  actionBtn: { borderWidth: 0.5, borderColor: Colors.cardBorder, borderRadius: 12, padding: 14, alignItems: 'center' },
-  actionText: { fontSize: 14, fontWeight: '600', color: Colors.white },
+  actionBtn: { borderWidth: 0.5, borderColor: Colors.cardBorder, borderRadius: 12, padding: 14, alignItems: 'center', ...PAGE_BUTTON, ...QUIET_BUTTON },
+  actionText: { fontSize: 14, fontWeight: '600', color: Colors.white, ...PAGE_BUTTON_TEXT },
 });

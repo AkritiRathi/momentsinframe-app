@@ -12,6 +12,8 @@ import {
   isNoConnection, codeSendProblem, NO_CONNECTION,
   TRY_AGAIN_SOON,
 } from '../lib/api';
+import ButtonRow from './ButtonRow';
+import { POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
 
 // ⭐ ONE Organiser password pop-up (2026-12-10, the user: "they should be the
 // same - match it to the Your Details - its better" → "Yes"). Moved UNCHANGED
@@ -188,7 +190,7 @@ export default function OrganiserPasswordPopup({ start, mobile, fullName, onClos
             </>
           )}
           {!!pwError && <Text style={styles.pwError}>{pwError}</Text>}
-          <View style={styles.pwBtns}>
+          <ButtonRow style={styles.pwBtns}>
             <TouchableOpacity style={styles.pwCancel} disabled={pwBusy} onPress={() => { setPwError(''); onClose(); }}>
               <Text style={styles.pwCancelText}>Cancel</Text>
             </TouchableOpacity>
@@ -201,7 +203,7 @@ export default function OrganiserPasswordPopup({ start, mobile, fullName, onClos
                 ? <ActivityIndicator color={Colors.background} />
                 : <Text style={styles.pwPrimaryText}>{pw === 'forgot-send' ? 'Send OTP' : pw === 'forgot-verify' ? 'Verify' : 'Save'}</Text>}
             </TouchableOpacity>
-          </View>
+          </ButtonRow>
           {pw === 'change' && (
             <TouchableOpacity style={styles.pwLink} onPress={() => { setPwError(''); setPw('forgot-send'); }}>
               <Text style={styles.pwLinkText}>Forgot password?</Text>
@@ -229,10 +231,10 @@ const styles = StyleSheet.create({
   pwEye: { padding: 12 },
   pwError: { fontSize: 13, color: '#E53935', marginBottom: 8 },
   pwBtns: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  pwPrimary: { flex: 1, backgroundColor: Colors.accent, borderRadius: 10, padding: 14, alignItems: 'center' },
-  pwPrimaryText: { fontSize: 15, fontWeight: '700', color: Colors.background },
-  pwCancel: { flex: 1, borderRadius: 10, padding: 14, alignItems: 'center', borderWidth: 1, borderColor: '#333' },
-  pwCancelText: { fontSize: 15, fontWeight: '700', color: Colors.textMuted },
+  pwPrimary: { flex: 1, backgroundColor: Colors.accent, borderRadius: 10, padding: 14, alignItems: 'center', borderColor: Colors.accent, ...POPUP_BUTTON },
+  pwPrimaryText: { fontSize: 15, fontWeight: '700', color: Colors.background, ...POPUP_BUTTON_TEXT },
+  pwCancel: { flex: 1, borderRadius: 10, padding: 14, alignItems: 'center', borderWidth: 1, borderColor: '#333', ...POPUP_BUTTON, ...QUIET_BUTTON },
+  pwCancelText: { fontSize: 15, fontWeight: '700', color: Colors.textMuted, ...POPUP_BUTTON_TEXT },
   pwLink: { alignItems: 'center', marginTop: 16 },
   pwLinkText: { fontSize: 13, fontWeight: '600', color: Colors.textMuted },
 });

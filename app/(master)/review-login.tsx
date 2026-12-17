@@ -19,6 +19,7 @@ import { useAlert } from '../../lib/useAlert';
 
 import { eventEndText } from '../../lib/eventEndDate';
 import AppSwitch from '../../components/AppSwitch';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT, QUIET_BUTTON } from '../../constants/buttons';
 
 const MASTER_PHONE = '8826388888';
 
@@ -299,8 +300,8 @@ const styles = StyleSheet.create({
   signInRow: { paddingVertical: 10, borderBottomWidth: 0.5, borderBottomColor: '#222' },
   signInTime: { fontSize: 14, fontWeight: '600', color: Colors.white },
   signInSub: { fontSize: 12, color: Colors.textMuted, marginTop: 2 },
-  clearBtn: { marginTop: 16, borderWidth: 1, borderColor: '#444', borderRadius: 10, padding: 12, alignItems: 'center' },
-  clearBtnText: { fontSize: 14, color: '#E53935', fontWeight: '700' },
+  clearBtn: { marginTop: 16, borderWidth: 1, borderColor: '#444', borderRadius: 10, padding: 12, alignItems: 'center', ...PAGE_BUTTON, ...QUIET_BUTTON },
+  clearBtnText: { fontSize: 14, color: '#E53935', fontWeight: '700', ...PAGE_BUTTON_TEXT },
   failBox: { alignItems: 'center', marginTop: 60, gap: 14 },
   failText: { fontSize: 15, color: Colors.textMuted },
   retryBtn: { backgroundColor: Colors.accent, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 },

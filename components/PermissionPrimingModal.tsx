@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Colors } from '../constants/colors';
+import { POPUP_BUTTON, POPUP_BUTTON_TEXT } from '../constants/buttons';
 
 interface Props {
   visible: boolean;
@@ -72,11 +73,13 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     marginBottom: 12,
+    borderColor: Colors.accent, ...POPUP_BUTTON,
   },
   continueText: {
     color: '#000',
     fontWeight: '700',
     fontSize: 15,
+    ...POPUP_BUTTON_TEXT,
   },
   notNowBtn: {
     paddingVertical: 8,

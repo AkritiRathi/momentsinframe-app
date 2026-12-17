@@ -10,6 +10,7 @@ import { getUserProfile } from '../lib/storage';
 import * as Updates from 'expo-updates';
 import { tripScreen, tripLine, tripError, installTripErrorHandler } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import type { ErrorBoundaryProps } from 'expo-router';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT } from '../constants/buttons';
 import { perfView } from '../lib/perf'; // ⏱ TRIP LOG fix 3 — remove after the trip
 
 // ⏱ 2026-12-12 THE TRIP LOG — how long the app takes to OPEN (the user: "On
@@ -268,6 +269,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 36,
     paddingVertical: 14,
     borderRadius: 10,
+    borderColor: '#F5C842', ...PAGE_BUTTON,
   },
   updateBtnDisabled: {
     opacity: 0.6,
@@ -276,5 +278,6 @@ const styles = StyleSheet.create({
     color: '#0F0F0F',
     fontSize: 16,
     fontWeight: '600',
+    ...PAGE_BUTTON_TEXT,
   },
 });

@@ -11,6 +11,8 @@ import { listWhitelist, addToWhitelist, removeFromWhitelist, organiserLogin } fr
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
+import ButtonRow from '../../components/ButtonRow';
+import { POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../../constants/buttons';
 
 const MASTER_PHONE = '8826388888';
 
@@ -200,7 +202,7 @@ export default function WhitelistScreen() {
                 maxLength={10}
               />
               {addError ? <Text style={styles.errorText}>{addError}</Text> : null}
-              <View style={styles.btnRow}>
+              <ButtonRow style={styles.btnRow}>
                 <TouchableOpacity style={styles.cancelBtn} onPress={() => setAddVisible(false)}>
                   <Text style={styles.cancelBtnText}>Cancel</Text>
                 </TouchableOpacity>
@@ -211,7 +213,7 @@ export default function WhitelistScreen() {
                     <Text style={styles.confirmBtnText}>Add</Text>
                   )}
                 </TouchableOpacity>
-              </View>
+              </ButtonRow>
             </View>
           </View>
         </Modal>
@@ -239,7 +241,7 @@ export default function WhitelistScreen() {
               {deletePasswordError ? (
                 <Text style={styles.deletePasswordError}>{deletePasswordError}</Text>
               ) : null}
-              <View style={styles.deleteModalButtons}>
+              <ButtonRow style={styles.deleteModalButtons}>
                 <TouchableOpacity style={styles.deleteModalCancel} onPress={() => setDeleteStep(null)}>
                   <Text style={styles.deleteModalCancelText}>Cancel</Text>
                 </TouchableOpacity>
@@ -254,7 +256,7 @@ export default function WhitelistScreen() {
                     <Text style={styles.deleteModalConfirmText}>Next</Text>
                   )}
                 </TouchableOpacity>
-              </View>
+              </ButtonRow>
             </View>
           </View>
         </Modal>
@@ -272,14 +274,14 @@ export default function WhitelistScreen() {
                 Their app account remains — they can still join events as a guest.{'\n\n'}
                 This cannot be undone.
               </Text>
-              <View style={styles.deleteModalButtons}>
+              <ButtonRow style={styles.deleteModalButtons}>
                 <TouchableOpacity style={styles.deleteModalCancel} onPress={() => setDeleteStep(null)}>
                   <Text style={styles.deleteModalCancelText}>Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.deleteModalConfirm} onPress={handleDeleteConfirm}>
                   <Text style={styles.deleteModalConfirmText}>Remove</Text>
                 </TouchableOpacity>
-              </View>
+              </ButtonRow>
             </View>
           </View>
         </Modal>
@@ -343,10 +345,10 @@ const styles = StyleSheet.create({
   },
   errorText: { fontSize: 13, color: '#E53935', marginBottom: 8 },
   btnRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
-  cancelBtn: { flex: 1, borderRadius: 10, padding: 14, alignItems: 'center', borderWidth: 1, borderColor: '#333' },
-  cancelBtnText: { fontSize: 15, fontWeight: '700', color: Colors.textMuted },
-  confirmBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 10, padding: 14, alignItems: 'center' },
-  confirmBtnText: { fontSize: 15, fontWeight: '700', color: Colors.background },
+  cancelBtn: { flex: 1, borderRadius: 10, padding: 14, alignItems: 'center', borderWidth: 1, borderColor: '#333', ...POPUP_BUTTON, ...QUIET_BUTTON },
+  cancelBtnText: { fontSize: 15, fontWeight: '700', color: Colors.textMuted, ...POPUP_BUTTON_TEXT },
+  confirmBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 10, padding: 14, alignItems: 'center', borderColor: Colors.accent, ...POPUP_BUTTON },
+  confirmBtnText: { fontSize: 15, fontWeight: '700', color: Colors.background, ...POPUP_BUTTON_TEXT },
   deleteOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   deleteModal: { backgroundColor: '#1C1C1C', borderRadius: 16, padding: 24, width: '100%', borderWidth: 0.5, borderColor: '#333' },
   deleteModalTitle: { fontSize: 16, fontWeight: '800', color: Colors.white, marginBottom: 12 },
@@ -357,10 +359,10 @@ const styles = StyleSheet.create({
   },
   deletePasswordError: { fontSize: 13, color: '#E53935', marginBottom: 8 },
   deleteModalButtons: { flexDirection: 'row', gap: 8, marginTop: 8 },
-  deleteModalCancel: { flex: 1, borderRadius: 10, padding: 14, alignItems: 'center', borderWidth: 1, borderColor: '#333' },
-  deleteModalCancelText: { fontSize: 15, fontWeight: '700', color: Colors.textMuted },
-  deleteModalConfirm: { flex: 1, backgroundColor: '#E53935', borderRadius: 10, padding: 14, alignItems: 'center' },
-  deleteModalConfirmText: { fontSize: 15, fontWeight: '700', color: Colors.white },
+  deleteModalCancel: { flex: 1, borderRadius: 10, padding: 14, alignItems: 'center', borderWidth: 1, borderColor: '#333', ...POPUP_BUTTON, ...QUIET_BUTTON },
+  deleteModalCancelText: { fontSize: 15, fontWeight: '700', color: Colors.textMuted, ...POPUP_BUTTON_TEXT },
+  deleteModalConfirm: { flex: 1, backgroundColor: '#E53935', borderRadius: 10, padding: 14, alignItems: 'center', borderColor: '#E53935', ...POPUP_BUTTON },
+  deleteModalConfirmText: { fontSize: 15, fontWeight: '700', color: Colors.white, ...POPUP_BUTTON_TEXT },
   deletingOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center', gap: 16 },
   deletingText: { fontSize: 15, color: Colors.white, fontWeight: '600' },
 });

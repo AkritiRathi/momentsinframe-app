@@ -55,6 +55,7 @@ import { readPhotoOrder, inPhotoOrder, orderWords, type PhotoOrder } from '../li
 import { WaitLine } from '../components/WaitLine';
 import { BackArrow } from '../components/NavIcons';
 import { useBackDuringDownload, stopDownloadNow } from '../lib/downloadBack';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT, QUIET_BUTTON, QUIET_BUTTON_FILL } from '../constants/buttons';
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
@@ -1608,8 +1609,8 @@ const styles = StyleSheet.create({
   // Searching
   centeredScreen: { flex: 1, backgroundColor: Colors.background, justifyContent: 'center', alignItems: 'center', gap: 16 },
   searchingText: { fontSize: 15, color: Colors.textMuted, textAlign: 'center' },
-  searchCancelBtn: { marginTop: 24, borderWidth: 1, borderColor: '#333', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 32 },
-  searchCancelText: { fontSize: 15, fontWeight: '600', color: Colors.textMuted },
+  searchCancelBtn: { marginTop: 24, borderWidth: 1, borderColor: '#333', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 32, ...PAGE_BUTTON, ...QUIET_BUTTON },
+  searchCancelText: { fontSize: 15, fontWeight: '600', color: Colors.textMuted, ...PAGE_BUTTON_TEXT },
 
   // Results header
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, borderBottomWidth: 0.5, borderBottomColor: '#222' },
@@ -1675,8 +1676,8 @@ const styles = StyleSheet.create({
   // Empty state
   emptyState: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32, gap: 20 },
   emptyText: { fontSize: 15, color: '#888', textAlign: 'center', lineHeight: 22 },
-  retryBtn: { borderWidth: 1.5, borderColor: Colors.accent, borderRadius: 8, paddingHorizontal: 24, paddingVertical: 10 },
-  retryBtnText: { fontSize: 14, fontWeight: '600', color: Colors.accent },
+  retryBtn: { borderWidth: 1.5, borderColor: Colors.accent, borderRadius: 8, paddingHorizontal: 24, paddingVertical: 10, ...PAGE_BUTTON, ...QUIET_BUTTON_FILL },
+  retryBtnText: { fontSize: 14, fontWeight: '600', color: Colors.accent, ...PAGE_BUTTON_TEXT },
 
   // Lightbox
   lightboxInner: { flex: 1, backgroundColor: '#000' },

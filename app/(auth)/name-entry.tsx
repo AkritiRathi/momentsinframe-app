@@ -13,6 +13,7 @@ import { useAlert } from '../../lib/useAlert';
 import * as Linking from 'expo-linking';
 import { PRIVACY_URL, TERMS_URL } from '../../constants/config';
 import { BackArrow } from '../../components/NavIcons';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT } from '../../constants/buttons';
 import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 type Step = 'phone' | 'details';
@@ -449,8 +450,9 @@ const styles = StyleSheet.create({
     padding: 16,
     alignItems: 'center',
     marginTop: 4,
+    borderColor: Colors.accent, ...PAGE_BUTTON,
   },
-  buttonText: { ...Typography.buttonText, color: Colors.background },
+  buttonText: { ...Typography.buttonText, color: Colors.background, ...PAGE_BUTTON_TEXT },
   buttonDimmed: { opacity: 0.4 },
   consentRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginBottom: 20 },
   checkbox: {

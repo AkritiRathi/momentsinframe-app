@@ -21,6 +21,7 @@ import { useAlert } from '../../lib/useAlert';
 import { eventEndText } from '../../lib/eventEndDate';
 import { BackArrow, Chevron } from '../../components/NavIcons';
 import AppIcon from '../../components/AppIcons';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT, POPUP_BUTTON, POPUP_BUTTON_TEXT } from '../../constants/buttons';
 import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 function isExpired(expiresAt: string): boolean {
@@ -712,8 +713,9 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     alignItems: 'center',
     marginTop: 12,
+    borderColor: '#2A2A2A', ...POPUP_BUTTON,
   },
-  cancelBtnText: { fontSize: 15, fontWeight: '600', color: Colors.textMuted },
+  cancelBtnText: { fontSize: 15, fontWeight: '600', color: Colors.textMuted, ...POPUP_BUTTON_TEXT },
 
   eventCard: {
     backgroundColor: Colors.card,
@@ -767,8 +769,9 @@ const styles = StyleSheet.create({
     padding: 16,
     alignItems: 'center',
     marginBottom: 20,
+    borderColor: Colors.accent, ...PAGE_BUTTON,
   },
-  joinBtnText: { ...Typography.buttonText, color: Colors.background },
+  joinBtnText: { ...Typography.buttonText, color: Colors.background, ...PAGE_BUTTON_TEXT },
   divider: { height: 0.5, backgroundColor: '#222', marginVertical: 24 },
   scannerContainer: { flex: 1, backgroundColor: '#000' },
   scannerOverlay: {
@@ -818,7 +821,8 @@ const styles = StyleSheet.create({
     borderColor: Colors.cardBorder,
     borderRadius: 14,
     padding: 16,
+    ...PAGE_BUTTON,
   },
   qrIcon: { fontSize: 20 },
-  qrText: { fontSize: 14, color: Colors.white, fontWeight: '600' },
+  qrText: { fontSize: 14, color: Colors.white, fontWeight: '600', ...PAGE_BUTTON_TEXT },
 });

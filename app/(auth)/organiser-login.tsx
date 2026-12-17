@@ -15,6 +15,7 @@ import { useAlert } from '../../lib/useAlert';
 
 import { BackArrow } from '../../components/NavIcons';
 import AppIcon from '../../components/AppIcons';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT } from '../../constants/buttons';
 type Mode = 'checking' | 'setup' | 'login' | 'forgot';
 
 export default function OrganiserLoginScreen() {
@@ -455,8 +456,9 @@ const styles = StyleSheet.create({
     padding: 16,
     alignItems: 'center',
     marginTop: 8,
+    borderColor: Colors.accent, ...PAGE_BUTTON,
   },
-  btnText: { ...Typography.buttonText, color: Colors.background },
+  btnText: { ...Typography.buttonText, color: Colors.background, ...PAGE_BUTTON_TEXT },
   // The same look as the Your Details link (components/YourDetailsPage.tsx pwLink / pwLinkText).
   forgotLink: { alignItems: 'center', marginTop: 16 },
   forgotLinkText: { fontSize: 13, fontWeight: '600', color: Colors.textMuted },

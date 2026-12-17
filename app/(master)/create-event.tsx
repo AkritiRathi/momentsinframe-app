@@ -18,6 +18,8 @@ import { ALBUM_EVENT_NAME, ALBUM_EVENT_BULLETS_CREATE } from '../../constants/al
 
 import { BackArrow } from '../../components/NavIcons';
 import AppIcon from '../../components/AppIcons';
+import ButtonRow from '../../components/ButtonRow';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT, POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../../constants/buttons';
 // Shown on both create pop-ups (2026-12-16): no route can rename an event.
 const NAME_CANNOT_CHANGE = 'The event name cannot be changed later.';
 
@@ -233,14 +235,14 @@ export default function CreateEventScreen() {
 
             {/* 2026-12-16 (the user: "Cancel on the left and remove the arrow in the create
                 event button" → "Yes to both"): Cancel goes back like the ← at the top. */}
-            <View style={styles.bottomButtons}>
+            <ButtonRow style={styles.bottomButtons}>
               <TouchableOpacity style={styles.cancelBtn} onPress={() => router.back()} disabled={loading}>
                 <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.createBtn, styles.createBtnHalf]} onPress={handleCreate} disabled={loading}>
                 <Text style={styles.createBtnText}>{loading ? 'Creating...' : 'Create event'}</Text>
               </TouchableOpacity>
-            </View>
+            </ButtonRow>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -270,7 +272,7 @@ export default function CreateEventScreen() {
               autoCapitalize="none"
             />
             {passwordError && <Text style={styles.modalError}>{passwordError}</Text>}
-            <View style={styles.modalButtons}>
+            <ButtonRow style={styles.modalButtons}>
               <TouchableOpacity style={styles.modalCancel} onPress={() => setCreateStep(null)}>
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
@@ -281,7 +283,7 @@ export default function CreateEventScreen() {
               >
                 <Text style={styles.modalConfirmText}>{verifying ? 'Verifying...' : 'Continue'}</Text>
               </TouchableOpacity>
-            </View>
+            </ButtonRow>
           </View>
         </View>
       </Modal>
@@ -300,14 +302,14 @@ export default function CreateEventScreen() {
                 <BulletLines lines={ALBUM_EVENT_BULLETS_CREATE} size="large" />
               </View>
             )}
-            <View style={styles.modalButtons}>
+            <ButtonRow style={styles.modalButtons}>
               <TouchableOpacity style={styles.modalCancel} onPress={() => setCreateStep(null)}>
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.modalConfirm} onPress={handleConfirmCreate}>
                 <Text style={styles.modalConfirmText}>Create event</Text>
               </TouchableOpacity>
-            </View>
+            </ButtonRow>
           </View>
         </View>
       </Modal>
@@ -380,12 +382,13 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 16,
     alignItems: 'center',
+    borderColor: Colors.accent, ...PAGE_BUTTON,
   },
-  createBtnText: { ...Typography.buttonText, color: Colors.background },
+  createBtnText: { ...Typography.buttonText, color: Colors.background, ...PAGE_BUTTON_TEXT },
   bottomButtons: { flexDirection: 'row', gap: 10 },
   createBtnHalf: { flex: 1 },
-  cancelBtn: { flex: 1, borderWidth: 1.5, borderColor: '#333', borderRadius: 14, padding: 16, alignItems: 'center' },
-  cancelBtnText: { ...Typography.buttonText, color: '#999' },
+  cancelBtn: { flex: 1, borderWidth: 1.5, borderColor: '#333', borderRadius: 14, padding: 16, alignItems: 'center', ...PAGE_BUTTON, ...QUIET_BUTTON },
+  cancelBtnText: { ...Typography.buttonText, color: '#999', ...PAGE_BUTTON_TEXT },
   modalNameNote: { color: Colors.accent },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', padding: 24 },
   modalCard: { width: '100%', backgroundColor: '#1C1C1C', borderRadius: 16, padding: 24, borderWidth: 0.5, borderColor: '#333' },
@@ -402,10 +405,10 @@ const styles = StyleSheet.create({
   modalInput: { backgroundColor: '#111', borderWidth: 0.5, borderColor: '#333', borderRadius: 10, padding: 14, fontSize: 15, color: Colors.white, marginBottom: 10 },
   modalError: { fontSize: 13, color: '#E53935', marginBottom: 10 },
   modalButtons: { flexDirection: 'row', gap: 10 },
-  modalCancel: { flex: 1, borderWidth: 1.5, borderColor: '#333', borderRadius: 10, padding: 14, alignItems: 'center' },
-  modalCancelText: { fontSize: 15, fontWeight: '700', color: '#888780' },
-  modalConfirm: { flex: 1, backgroundColor: Colors.accent, borderRadius: 10, padding: 14, alignItems: 'center' },
-  modalConfirmText: { fontSize: 15, fontWeight: '800', color: Colors.background },
+  modalCancel: { flex: 1, borderWidth: 1.5, borderColor: '#333', borderRadius: 10, padding: 14, alignItems: 'center', ...POPUP_BUTTON, ...QUIET_BUTTON },
+  modalCancelText: { fontSize: 15, fontWeight: '700', color: '#888780', ...POPUP_BUTTON_TEXT },
+  modalConfirm: { flex: 1, backgroundColor: Colors.accent, borderRadius: 10, padding: 14, alignItems: 'center', borderColor: Colors.accent, ...POPUP_BUTTON },
+  modalConfirmText: { fontSize: 15, fontWeight: '800', color: Colors.background, ...POPUP_BUTTON_TEXT },
   iosPickerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
   iosPickerCard: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 20, paddingBottom: 40, paddingHorizontal: 8 },
   iosPickerTitle: { color: '#111', fontSize: 16, fontWeight: '600', textAlign: 'center', marginBottom: 4 },

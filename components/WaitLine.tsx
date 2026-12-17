@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../constants/colors';
+import { POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
 
 export const SLOW_AFTER_MS = 5000;
 export const SLOW_TEXT = 'Slow connection — still trying…';
@@ -44,7 +45,7 @@ const styles = StyleSheet.create({
   wrap: { alignItems: 'center', justifyContent: 'center', paddingVertical: 16 },
   label: { marginTop: 14, fontSize: 15, fontWeight: '600', color: Colors.white },
   slow: { marginTop: 10, fontSize: 13, color: Colors.textMuted },
-  cancel: { marginTop: 18, borderWidth: 1.5, borderColor: '#333', borderRadius: 10, paddingVertical: 10, paddingHorizontal: 28 },
-  cancelText: { fontSize: 15, fontWeight: '700', color: '#999' },
+  cancel: { marginTop: 18, borderWidth: 1.5, borderColor: '#333', borderRadius: 10, paddingVertical: 10, paddingHorizontal: 28, ...POPUP_BUTTON, ...QUIET_BUTTON },
+  cancelText: { fontSize: 15, fontWeight: '700', color: '#999', ...POPUP_BUTTON_TEXT },
   cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.82)', alignItems: 'center', justifyContent: 'center', zIndex: 50 },
 });

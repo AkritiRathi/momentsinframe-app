@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, BackHandler, Platform } from 'react-native';
 import { Colors } from '../constants/colors';
 import { noFontPadding } from '../constants/typography';
+import { POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
 import { tripLine } from './tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 // ⏱ 2026-12-12 THE TRIP LOG: every pop-up shown and the button tapped — the
@@ -376,13 +377,13 @@ export const alertStyles = StyleSheet.create({
   bulletText: { flex: 1, paddingLeft: 6 },
   blankLine: { height: 21 },
   buttons: { gap: 8 },
-  btn: { backgroundColor: '#2a2a2a', borderRadius: 12, paddingVertical: 14, alignItems: 'center', borderWidth: 0.5, borderColor: '#3a3a3a' },
+  btn: { backgroundColor: '#2a2a2a', borderRadius: 12, paddingVertical: 14, alignItems: 'center', borderWidth: 0.5, borderColor: '#3a3a3a', ...POPUP_BUTTON },
   btnPrimary: { backgroundColor: Colors.accent, borderColor: Colors.accent },
-  btnCancel: { backgroundColor: 'transparent', borderColor: '#2a2a2a' },
+  btnCancel: { ...QUIET_BUTTON },
   // Red pop-up buttons (2026-11-10, the user's "Yes"): solid red, bold white
   // text — the same look as Continue, Delete Account and Delete Event.
   btnDestructive: { backgroundColor: Colors.danger, borderColor: Colors.danger },
-  btnText: { ...noFontPadding, fontSize: 16, fontWeight: '600', color: Colors.white },
+  btnText: { ...noFontPadding, fontSize: 16, fontWeight: '600', color: Colors.white, ...POPUP_BUTTON_TEXT },
   btnPrimaryText: { color: Colors.background },
   btnCancelText: { color: Colors.textMuted, fontWeight: '400' },
   btnDestructiveText: { color: '#fff', fontWeight: '800' },

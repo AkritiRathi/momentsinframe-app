@@ -86,6 +86,8 @@ import { tripLine, failWord } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12
 import AppSwitch from '../components/AppSwitch';
 import AppIcon from '../components/AppIcons';
 import { useBackDuringDownload, stopDownloadNow } from '../lib/downloadBack';
+import ButtonRow from '../components/ButtonRow';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT, POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON, QUIET_BUTTON_LIGHT } from '../constants/buttons';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 // The grid size: the ONE shared place since 2026-12-09 (lib/photoGrid.ts) — the same numbers this screen always used.
@@ -4270,7 +4272,7 @@ export default function EventScreen() {
                 <Image key={idx} source={{ uri: r.uri }} style={styles.failedThumb} resizeMode="cover" />
               ))}
             </View>
-            <View style={styles.failedActions}>
+            <ButtonRow style={styles.failedActions}>
               <TouchableOpacity
                 style={styles.failedRetryBtn}
                 onPress={() => {
@@ -4287,7 +4289,7 @@ export default function EventScreen() {
               >
                 <Text style={styles.failedDismissText}>Dismiss</Text>
               </TouchableOpacity>
-            </View>
+            </ButtonRow>
           </View>
         </View>
       )}
@@ -4654,7 +4656,7 @@ export default function EventScreen() {
                   style={{ width: '100%' }}
                 />
               )}
-              <View style={styles.datePickerBtns}>
+              <ButtonRow style={styles.datePickerBtns}>
                 <TouchableOpacity style={styles.datePickerCancelBtn} onPress={() => setShowDatePickerModal(false)}>
                   <Text style={styles.datePickerCancelText}>Cancel</Text>
                 </TouchableOpacity>
@@ -4664,7 +4666,7 @@ export default function EventScreen() {
                 }}>
                   <Text style={styles.datePickerConfirmText}>Next</Text>
                 </TouchableOpacity>
-              </View>
+              </ButtonRow>
             </View>
           </View>
         </Modal>
@@ -5021,8 +5023,8 @@ const styles = StyleSheet.create({
   // Upload card
   uploadCard: { marginHorizontal: 16, marginBottom: 12, borderRadius: 12, borderWidth: 0.5, borderColor: Colors.cardBorder, backgroundColor: Colors.card, padding: 16, alignItems: 'center' },
   uploadSummary: { ...Typography.caption, color: '#22C55E', marginTop: 8, textAlign: 'center' },
-  uploadBtn: { backgroundColor: Colors.accent, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 32, marginBottom: 10 },
-  uploadBtnText: { ...Typography.buttonText, color: Colors.background },
+  uploadBtn: { backgroundColor: Colors.accent, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 32, marginBottom: 10, borderColor: Colors.accent, ...PAGE_BUTTON },
+  uploadBtnText: { ...Typography.buttonText, color: Colors.background, ...PAGE_BUTTON_TEXT },
   uploadHint: { ...Typography.caption, color: '#888', textAlign: 'center', fontWeight: '700' },
 
   // Select photos button
@@ -5205,10 +5207,10 @@ const styles = StyleSheet.create({
   failedGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginVertical: 12 },
   failedThumb: { width: (SCREEN_WIDTH - 48 - 8) / 3, height: (SCREEN_WIDTH - 48 - 8) / 3, borderRadius: 6 },
   failedActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  failedRetryBtn: { flex: 1, backgroundColor: Colors.white, borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
-  failedRetryText: { fontSize: 14, fontWeight: '600', color: Colors.background },
-  failedDismissBtn: { flex: 1, borderWidth: 0.5, borderColor: Colors.cardBorder, borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
-  failedDismissText: { fontSize: 14, fontWeight: '500', color: Colors.textMuted },
+  failedRetryBtn: { flex: 1, backgroundColor: Colors.white, borderRadius: 10, paddingVertical: 12, alignItems: 'center', borderColor: Colors.white, ...POPUP_BUTTON },
+  failedRetryText: { fontSize: 14, fontWeight: '600', color: Colors.background, ...POPUP_BUTTON_TEXT },
+  failedDismissBtn: { flex: 1, borderWidth: 0.5, borderColor: Colors.cardBorder, borderRadius: 10, paddingVertical: 12, alignItems: 'center', ...POPUP_BUTTON, ...QUIET_BUTTON },
+  failedDismissText: { fontSize: 14, fontWeight: '500', color: Colors.textMuted, ...POPUP_BUTTON_TEXT },
 
   lbDownloadOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 10, justifyContent: 'center', alignItems: 'center', gap: 12 },
   lbDownloadText: { color: Colors.white, fontSize: 14, fontWeight: '500' },
@@ -5267,9 +5269,9 @@ const styles = StyleSheet.create({
   datePickerCard: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 20, paddingBottom: 40, paddingHorizontal: 8 },
   datePickerTitle: { fontSize: 16, fontWeight: '600', color: '#111', textAlign: 'center', marginBottom: 4 },
   datePickerBtns: { flexDirection: 'row', gap: 12, marginTop: 12, paddingHorizontal: 12 },
-  datePickerCancelBtn: { flex: 1, borderWidth: 0.5, borderColor: '#ccc', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  datePickerCancelText: { fontSize: 15, fontWeight: '600', color: '#555' },
-  datePickerConfirmBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  datePickerConfirmText: { fontSize: 15, fontWeight: '700', color: Colors.background },
+  datePickerCancelBtn: { flex: 1, borderWidth: 0.5, borderColor: '#ccc', borderRadius: 12, paddingVertical: 14, alignItems: 'center', ...POPUP_BUTTON, ...QUIET_BUTTON_LIGHT },
+  datePickerCancelText: { fontSize: 15, fontWeight: '600', color: '#555', ...POPUP_BUTTON_TEXT },
+  datePickerConfirmBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 12, paddingVertical: 14, alignItems: 'center', borderColor: Colors.accent, ...POPUP_BUTTON },
+  datePickerConfirmText: { fontSize: 15, fontWeight: '700', color: Colors.background, ...POPUP_BUTTON_TEXT },
 
 });

@@ -9,6 +9,7 @@
 // is selected.
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../constants/colors';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
 
 type Props = {
   names: string[];            // newest first
@@ -50,11 +51,11 @@ const styles = StyleSheet.create({
   // Every button has the SAME 1.5 outline (2026-12-17, the user: "Yes for both"):
   // the layout counts the outline before sharing the width, so different outlines
   // made Cancel a little wider. Now the two are exactly equal.
-  btn: { flex: 1, borderRadius: 14, paddingVertical: 16, paddingHorizontal: 8, alignItems: 'center', borderWidth: 1.5 },
-  cancel: { borderColor: '#333' },
-  cancelText: { fontSize: 16, fontWeight: '700', color: '#999' },
+  btn: { flex: 1, borderRadius: 14, paddingVertical: 16, paddingHorizontal: 8, alignItems: 'center', borderWidth: 1.5, borderColor: 'transparent', ...PAGE_BUTTON },
+  cancel: { borderColor: '#333', ...QUIET_BUTTON },
+  cancelText: { fontSize: 16, fontWeight: '700', color: '#999', ...PAGE_BUTTON_TEXT },
   action: { backgroundColor: Colors.accent, borderColor: Colors.accent },
-  actionText: { fontSize: 16, fontWeight: '800', color: Colors.background },
+  actionText: { fontSize: 16, fontWeight: '800', color: Colors.background, ...PAGE_BUTTON_TEXT },
   danger: { backgroundColor: 'rgba(229,57,53,0.12)', borderColor: Colors.danger },
   dangerText: { color: Colors.danger },
 });

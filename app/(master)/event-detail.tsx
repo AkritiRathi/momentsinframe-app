@@ -27,6 +27,8 @@ import { NavRow, SwitchRow, CardFooterRow, CardFooterSwitch, BulletLines, rowSty
 import { ALBUM_EVENT_NAME, ALBUM_EVENT_BULLETS_SETTINGS, ALBUM_EVENT_BULLETS_NOT_CHOSEN, ALBUM_EVENT_NOT_USED, ALBUM_EVENT_ADMIN_PANEL_LINE, ALBUM_EVENT_ADMIN_POWERS } from '../../constants/albumEvent';
 
 import { BackArrow } from '../../components/NavIcons';
+import ButtonRow from '../../components/ButtonRow';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT, POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../../constants/buttons';
 // ⛔ ONE MATCH RULE FOR EVERY PEOPLE-SEARCH ON THIS SCREEN. Three lists use
 // it, so they cannot drift apart (app/manage-guests.tsx carries the same rule). It matches anything a row can DISPLAY: the
 // name from the organiser's contacts, the name the person registered with,
@@ -1100,7 +1102,10 @@ export default function EventDetailScreen() {
         </View>
 
         <Text style={styles.eventName}>{params.name}</Text>
-        <Text style={[styles.eventSub, { marginBottom: 4 }]}>Created: {formatDate(params.created_at)} · Expires: {eventEndText(params.expires_at)}</Text>
+        {/* Created and Expires on their own lines, so the date never breaks in the middle
+            (2026-12-18, the user: "Yes to all"). */}
+        <Text style={[styles.eventSub, { marginBottom: 2 }]}>Created: {formatDate(params.created_at)}</Text>
+        <Text style={[styles.eventSub, { marginBottom: 4 }]}>Expires: {eventEndText(params.expires_at)}</Text>
         <Text style={styles.eventSub}>
           {params.photo_count} {Number(params.photo_count) === 1 ? 'photo' : 'photos'} · {formatStorage(parseInt(params.total_size_bytes ?? '0', 10))} · Event Code: <Text style={styles.codeHighlight}>{params.join_code}</Text>
         </Text>
@@ -1150,7 +1155,7 @@ export default function EventDetailScreen() {
 
         <View style={styles.divider} />
 
-        <View style={styles.bottomBtnRow}>
+        <ButtonRow style={styles.bottomBtnRow}>
         <TouchableOpacity style={styles.deleteBtn} onPress={handleDelete}>
           <Text style={styles.deleteBtnText}>Delete Event</Text>
         </TouchableOpacity>
@@ -1203,7 +1208,7 @@ export default function EventDetailScreen() {
         >
           <Text style={styles.openBtnText}>Open Event</Text>
         </TouchableOpacity>
-        </View>
+        </ButtonRow>
         </>
         )}
       </ScrollView>
@@ -1248,14 +1253,14 @@ export default function EventDetailScreen() {
               {inviteOffList.length > 0 && (
                 <Text style={[styles.deleteModalWarning, { marginTop: 8 }]}>Block anyone you want to keep out.</Text>
               )}
-              <View style={styles.deleteModalButtons}>
+              <ButtonRow style={styles.deleteModalButtons}>
                 <TouchableOpacity style={styles.deleteModalCancel} onPress={() => setInviteOffList(null)}>
                   <Text style={styles.deleteModalCancelText}>Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.deleteModalConfirm} disabled={!!blockingPhone} onPress={confirmInviteOff}>
                   <Text style={styles.deleteModalConfirmText}>Turn off</Text>
                 </TouchableOpacity>
-              </View>
+              </ButtonRow>
             </View>
           </View>
         </Modal>
@@ -1279,7 +1284,7 @@ export default function EventDetailScreen() {
               style={styles.deletePasswordInput}
             />
             {deletePasswordError && <Text style={styles.deletePasswordError}>{deletePasswordError}</Text>}
-            <View style={styles.deleteModalButtons}>
+            <ButtonRow style={styles.deleteModalButtons}>
               <TouchableOpacity style={styles.deleteModalCancel} onPress={() => setDeleteStep(null)}>
                 <Text style={styles.deleteModalCancelText}>Cancel</Text>
               </TouchableOpacity>
@@ -1290,7 +1295,7 @@ export default function EventDetailScreen() {
               >
                 <Text style={styles.deleteModalConfirmText}>{deletePasswordLoading ? 'Verifying…' : 'Continue'}</Text>
               </TouchableOpacity>
-            </View>
+            </ButtonRow>
           </View>
         </View>
       </Modal>
@@ -1303,14 +1308,14 @@ export default function EventDetailScreen() {
             <Text style={styles.deleteModalWarning}>
               You are about to permanently delete this event and all its photos. There is no way to recover them.
             </Text>
-            <View style={styles.deleteModalButtons}>
+            <ButtonRow style={styles.deleteModalButtons}>
               <TouchableOpacity style={styles.deleteModalCancel} onPress={() => setDeleteStep(null)}>
                 <Text style={styles.deleteModalCancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.deleteModalConfirm} onPress={handleDeleteConfirm}>
                 <Text style={styles.deleteModalConfirmText}>Yes, Delete</Text>
               </TouchableOpacity>
-            </View>
+            </ButtonRow>
           </View>
         </View>
       </Modal>
@@ -1816,6 +1821,8 @@ const styles = StyleSheet.create({
   codeHighlight: { color: Colors.accent, fontWeight: '800', letterSpacing: 1 },
   sectionLabel: { ...Typography.inputLabel, color: Colors.accent, marginBottom: 8, marginTop: 4 },
   row: { flexDirection: 'row', gap: 8, marginBottom: 4 },
+  // The Share / Actions tiles (and Add Admin / Add Guest): their own smaller size, all the same
+  // (2026-12-18, the user: "Yes to all" — they are tiles, not page buttons).
   btn: { flex: 1, backgroundColor: '#252525', borderWidth: 0.5, borderColor: '#333', borderRadius: 8, padding: 11, alignItems: 'center' },
   btnText: { fontSize: 13, fontWeight: '700', color: '#CCC' },
   emptyText: { fontSize: 13, color: '#555', marginBottom: 10 },
@@ -1839,12 +1846,12 @@ const styles = StyleSheet.create({
   addCoadminBtn: { flex: 0, marginTop: 4, borderColor: Colors.accent },
   divider: { height: 0.5, backgroundColor: '#222', marginVertical: 20 },
   bottomBtnRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },
-  openBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 12, padding: 16, alignItems: 'center' },
-  openBtnText: { ...Typography.buttonText, color: Colors.background },
+  openBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 12, padding: 16, alignItems: 'center', borderColor: Colors.accent, ...PAGE_BUTTON },
+  openBtnText: { ...Typography.buttonText, color: Colors.background, ...PAGE_BUTTON_TEXT },
   // Delete Event (2026-11-10, the user's "Yes for both"): solid red, bold white
   // text — the same look as its Continue button and Delete Account.
-  deleteBtn: { flex: 1, backgroundColor: '#E53935', borderRadius: 8, padding: 12, alignItems: 'center', justifyContent: 'center' },
-  deleteBtnText: { ...Typography.buttonText, fontWeight: '800', color: '#fff' },
+  deleteBtn: { flex: 1, backgroundColor: '#E53935', borderRadius: 8, padding: 12, alignItems: 'center', justifyContent: 'center', borderColor: '#E53935', ...PAGE_BUTTON },
+  deleteBtnText: { ...Typography.buttonText, fontWeight: '800', color: '#fff', ...PAGE_BUTTON_TEXT },
   deletingOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center', gap: 16, padding: 24 },
   deletingText: { fontSize: 15, fontWeight: '700', color: Colors.white },
   deleteModal: { width: '100%', backgroundColor: '#1C1C1C', borderRadius: 16, padding: 24, borderWidth: 0.5, borderColor: '#333' },
@@ -1853,10 +1860,10 @@ const styles = StyleSheet.create({
   deletePasswordInput: { backgroundColor: '#111', borderWidth: 0.5, borderColor: '#333', borderRadius: 10, padding: 14, fontSize: 15, color: Colors.white, marginBottom: 10 },
   deletePasswordError: { fontSize: 13, color: '#E53935', marginBottom: 10 },
   deleteModalButtons: { flexDirection: 'row', gap: 10 },
-  deleteModalCancel: { flex: 1, borderWidth: 1.5, borderColor: '#333', borderRadius: 10, padding: 14, alignItems: 'center' },
-  deleteModalCancelText: { fontSize: 15, fontWeight: '700', color: '#888780' },
-  deleteModalConfirm: { flex: 1, backgroundColor: '#E53935', borderRadius: 10, padding: 14, alignItems: 'center' },
-  deleteModalConfirmText: { fontSize: 15, fontWeight: '800', color: '#fff' },
+  deleteModalCancel: { flex: 1, borderWidth: 1.5, borderColor: '#333', borderRadius: 10, padding: 14, alignItems: 'center', ...POPUP_BUTTON, ...QUIET_BUTTON },
+  deleteModalCancelText: { fontSize: 15, fontWeight: '700', color: '#888780', ...POPUP_BUTTON_TEXT },
+  deleteModalConfirm: { flex: 1, backgroundColor: '#E53935', borderRadius: 10, padding: 14, alignItems: 'center', borderColor: '#E53935', ...POPUP_BUTTON },
+  deleteModalConfirmText: { fontSize: 15, fontWeight: '800', color: '#fff', ...POPUP_BUTTON_TEXT },
   panelHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 0.5, borderBottomColor: '#222' },
   panelTitle: { fontSize: 18, fontWeight: '700', color: Colors.white },
   panelClose: { fontSize: 28, color: Colors.textMuted, paddingHorizontal: 4 },
@@ -1869,10 +1876,10 @@ const styles = StyleSheet.create({
   manualTitle: { fontSize: 16, fontWeight: '700', color: Colors.white },
   manualInput: { backgroundColor: '#252525', borderWidth: 0.5, borderColor: '#333', borderRadius: 8, padding: 12, fontSize: 15, color: Colors.white },
   manualBtns: { flexDirection: 'row', gap: 10 },
-  manualCancel: { flex: 1, padding: 12, borderRadius: 8, backgroundColor: '#252525', alignItems: 'center' },
-  manualCancelText: { fontSize: 14, fontWeight: '700', color: Colors.textMuted },
-  manualAdd: { flex: 1, padding: 12, borderRadius: 8, backgroundColor: Colors.accent, alignItems: 'center' },
-  manualAddText: { fontSize: 14, fontWeight: '700', color: Colors.background },
+  manualCancel: { flex: 1, padding: 12, borderRadius: 8, backgroundColor: '#252525', alignItems: 'center', borderColor: '#252525', ...POPUP_BUTTON },
+  manualCancelText: { fontSize: 14, fontWeight: '700', color: Colors.textMuted, ...POPUP_BUTTON_TEXT },
+  manualAdd: { flex: 1, padding: 12, borderRadius: 8, backgroundColor: Colors.accent, alignItems: 'center', borderColor: Colors.accent, ...POPUP_BUTTON },
+  manualAddText: { fontSize: 14, fontWeight: '700', color: Colors.background, ...POPUP_BUTTON_TEXT },
   iosPickerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
   iosPickerCard: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 20, paddingBottom: 40, paddingHorizontal: 8 },
   iosPickerTitle: { color: '#111', fontSize: 16, fontWeight: '600', textAlign: 'center', marginBottom: 4 },

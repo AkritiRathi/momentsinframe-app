@@ -9,6 +9,7 @@ import * as Print from 'expo-print';
 import { Colors } from '../../constants/colors';
 
 import { BackArrow } from '../../components/NavIcons';
+import { PAGE_BUTTON, PAGE_BUTTON_TEXT, QUIET_BUTTON_FILL } from '../../constants/buttons';
 export default function EventQRScreen() {
   const router = useRouter();
   const { name, join_code } = useLocalSearchParams<{ name: string; join_code: string }>();
@@ -113,8 +114,8 @@ const styles = StyleSheet.create({
   eventName: { fontSize: 16, fontWeight: '800', color: '#0F0F0F', marginBottom: 4, textAlign: 'center' },
   eventCode: { fontSize: 22, fontWeight: '800', color: '#0F0F0F', letterSpacing: 4, marginBottom: 24 },
   qrWrap: { padding: 8, backgroundColor: '#FFFFFF', borderRadius: 12 },
-  shareBtn: { backgroundColor: Colors.accent, borderRadius: 14, padding: 16, alignItems: 'center', marginBottom: 12 },
-  shareBtnOutline: { backgroundColor: 'transparent', borderWidth: 2, borderColor: Colors.accent },
-  shareBtnText: { fontSize: 16, fontWeight: '800', color: Colors.background },
-  shareBtnOutlineText: { color: Colors.accent },
+  shareBtn: { backgroundColor: Colors.accent, borderRadius: 14, padding: 16, alignItems: 'center', marginBottom: 12, borderColor: Colors.accent, ...PAGE_BUTTON },
+  shareBtnOutline: { backgroundColor: 'transparent', borderWidth: 2, borderColor: Colors.accent, ...PAGE_BUTTON, ...QUIET_BUTTON_FILL },
+  shareBtnText: { fontSize: 16, fontWeight: '800', color: Colors.background, ...PAGE_BUTTON_TEXT },
+  shareBtnOutlineText: { color: Colors.accent, ...PAGE_BUTTON_TEXT },
 });

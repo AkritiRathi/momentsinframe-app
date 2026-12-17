@@ -28,7 +28,7 @@ const CONFIGS: Record<AppPermissionType, PermissionConfig> = {
   contacts: {
     icon: '👥',
     title: 'Access Your Contacts',
-    description: 'To find your guests by name, Moments in Frame needs access to your contacts.',
+    description: 'To find your guests by name, MomentsInFrame needs access to your contacts.',
     label: 'Contacts',
     primingKey: 'contacts',
     markShownOnDismiss: false,
@@ -44,7 +44,7 @@ const CONFIGS: Record<AppPermissionType, PermissionConfig> = {
   gallery: {
     icon: '🖼️',
     title: 'Access Your Gallery',
-    description: 'To upload and download photos, Moments in Frame needs access to your photo library.',
+    description: 'To upload and download photos, MomentsInFrame needs access to your photo library.',
     label: 'Photos',
     primingKey: 'photos',
     markShownOnDismiss: false,
@@ -60,7 +60,7 @@ const CONFIGS: Record<AppPermissionType, PermissionConfig> = {
   notifications: {
     icon: '🔔',
     title: 'Enable Notifications',
-    description: 'To get upload and event updates, Moments in Frame needs notification access.',
+    description: 'To get upload and event updates, MomentsInFrame needs notification access.',
     label: 'Notifications',
     primingKey: 'notifications',
     markShownOnDismiss: true,
@@ -76,7 +76,7 @@ const CONFIGS: Record<AppPermissionType, PermissionConfig> = {
   camera: {
     icon: '📷',
     title: 'Access Your Camera',
-    description: 'To scan QR codes, Moments in Frame needs access to your camera.',
+    description: 'To scan QR codes, MomentsInFrame needs access to your camera.',
     label: 'Camera',
     primingKey: 'camera',
     markShownOnDismiss: false,
@@ -100,7 +100,7 @@ export function useAppPermission() {
   function showDenied(label: string) {
     showAlert(
       'Permission Required',
-      `${label} access was denied. To use this feature, go to Settings and enable ${label} access for Moments in Frame.`,
+      `${label} access was denied. To use this feature, go to Settings and enable ${label} access for MomentsInFrame.`,
       [
         { text: 'Open Settings', onPress: () => Linking.openSettings() },
         { text: 'Cancel', style: 'cancel' },

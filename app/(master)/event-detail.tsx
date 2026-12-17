@@ -408,13 +408,15 @@ export default function EventDetailScreen() {
     );
   }
 
-  // The people already in who are not blocked and not already REMOVED.
+  // Everyone who joined except the Organiser — Admins INCLUDED (2026-12-17, the
+  // user: "all users including Admin except for the Organiser will be counted";
+  // until then only plain guests were counted, which the server never did).
   async function readGuestsIn(): Promise<{ name: string; mobile: string; is_blocked: boolean; is_removed?: boolean; role?: string }[] | null> {
     if (!params.organiserPhone) return null;
     try {
       const res = await listJoinedGuestsForUser(params.slug, params.organiserPhone);
       if (!res.guests) { showAlert('Error', res.error ?? 'Could not load the guest list. Please try again.'); return null; }
-      return res.guests.filter(g => g.role === 'user' && g.mobile !== params.organiserPhone);
+      return res.guests.filter(g => g.role !== 'organiser' && g.mobile !== params.organiserPhone);
     } catch {
       showAlert('Error', 'Could not load the guest list. Please try again.');
       return null;
@@ -425,6 +427,8 @@ export default function EventDetailScreen() {
     if (!(await saveSettings(closeMode ? { isClosed: true, closeMode } : { isClosed: true }))) return;
     setIsClosed(true);
     loadJoinedGuests();
+    // Start fresh also took away every Admin's role (server, 2026-12-17).
+    if (closeMode === 'fresh') loadCoadmins();
     await loadAllowedGuests();
     setShowGuestsPanel(true);
   }
@@ -436,11 +440,30 @@ export default function EventDetailScreen() {
       const inNow = guests.filter(g => !g.is_blocked && !g.is_removed);
       // Nobody joined yet → it simply turns on.
       if (inNow.length === 0) { await turnInviteOnlyOn(); return; }
+      // The Admins are named (2026-12-17, the user: "if there is a Admin in that
+      // event then the popup can mention him … what will happen if he selects
+      // Start fresh"): Start fresh takes away EVERY Admin's role on the server.
+      // SIGN-IN NAME ONLY (2026-12-17, the user: "This pop has to use the login
+      // name only - I can only make someone admin when they have entered an
+      // event"): every Admin has joined, so the guest list holds their sign-in
+      // name. Never the contact name. The number only if a name were missing.
+      const signInName = new Map(guests.map(g => [g.mobile, g.name]));
+      const nameOf = (phone: string) => signInName.get(phone) || phone;
+      const adminsIn = inNow.filter(g => g.role === 'coadmin').map(g => nameOf(g.mobile));
+      const allAdmins = coadmins.length > 0
+        ? coadmins.map(ca => nameOf(ca.phone))
+        : adminsIn;
+      const listNames = (names: string[]) =>
+        names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+      const inLine = adminsIn.length === 0 ? '.'
+        : `, including ${adminsIn.length === 1 ? 'Admin' : 'Admins'} ${listNames(adminsIn)}.`;
+      const freshAdmins = allAdmins.length === 0 ? ''
+        : ` ${listNames(allAdmins)} also ${allAdmins.length === 1 ? 'stops' : 'stop'} being ${allAdmins.length === 1 ? 'an Admin' : 'Admins'}.`;
       showAlert(
         'Turn on Invite only?',
-        `${inNow.length} ${inNow.length === 1 ? 'person is' : 'people are'} already in this event.\n\n` +
+        `${inNow.length} ${inNow.length === 1 ? 'person is' : 'people are'} already in this event${inLine}\n\n` +
           '• Keep everyone: they stay in and are added to Allowed Guests.\n\n' +
-          '• Start fresh: they lose access and are shown as Removed in Manage Guests. You can add anyone back.',
+          `• Start fresh: they lose access and are shown as Removed in Manage Guests.${freshAdmins} You can add anyone back${allAdmins.length > 0 ? ', and make them an Admin again' : ''}.`,
         [
           { text: 'Keep everyone', onPress: () => turnInviteOnlyOn('keep') },
           { text: 'Start fresh', style: 'destructive', onPress: () => turnInviteOnlyOn('fresh') },
@@ -854,7 +877,7 @@ export default function EventDetailScreen() {
       if (blockedEntry) {
         showAlert('Already in list', `${displayName} is already in the list but is currently blocked. Tap Unblock next to their name.`);
       } else {
-        showAlert('Already added', `${displayName} is already in the allowed guests list.`);
+        showAlert('Already added', `${displayName} is already in the Allowed Guests list.`);
       }
       return;
     }

@@ -26,7 +26,7 @@ export async function markPrimingShown(type: PermissionType, phone: string): Pro
 export function showPermissionDeniedAlert(permissionLabel: string): void {
   Alert.alert(
     'Permission Required',
-    `${permissionLabel} access was denied. To use this feature, go to Settings and enable ${permissionLabel} access for Moments in Frame.`,
+    `${permissionLabel} access was denied. To use this feature, go to Settings and enable ${permissionLabel} access for MomentsInFrame.`,
     [
       { text: 'Open Settings', onPress: () => Linking.openSettings() },
       { text: 'Cancel', style: 'cancel' },

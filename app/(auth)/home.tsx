@@ -132,7 +132,7 @@ export default function HomeScreen() {
           'A new version is ready. The app will restart to apply it.',
           [
             {
-              text: 'Update now',
+              text: 'Update Now',
               onPress: async () => {
                 await Updates.fetchUpdateAsync();
                 await Updates.reloadAsync();
@@ -170,7 +170,7 @@ export default function HomeScreen() {
     const eventCount = await checkOrganiserHasEvents();
     if (eventCount === null) { showCouldNotCheck(); return; }
     if (eventCount > 0) {
-      showAlert('Cannot Log Out', `You have ${eventCount} active event${eventCount !== 1 ? 's' : ''}. Please delete all your events before logging out.`);
+      showAlert('Cannot Log Out', `You have ${eventCount} event${eventCount !== 1 ? 's' : ''}. Please delete all your events before logging out.`);
       return;
     }
     setTimeout(() => {
@@ -222,7 +222,7 @@ export default function HomeScreen() {
     const eventCount = await checkOrganiserHasEvents();
     if (eventCount === null) { showCouldNotCheck(); return; }
     if (eventCount > 0) {
-      showAlert('Cannot Delete Account', `You have ${eventCount} active event${eventCount !== 1 ? 's' : ''}. Please delete all your events before deleting your account.`);
+      showAlert('Cannot Delete Account', `You have ${eventCount} event${eventCount !== 1 ? 's' : ''}. Please delete all your events before deleting your account.`);
       return;
     }
     setTimeout(() => {

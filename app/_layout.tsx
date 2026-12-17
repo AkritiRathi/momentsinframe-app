@@ -134,6 +134,12 @@ export default function RootLayout() {
         return;
       }
 
+      // The opening screen (app/index.tsx) decides by itself: the last event you
+      // had open, or Home. Sending it to Home here raced that choice, so the app
+      // always reopened on Home (2026-12-17 point 50, overnight #243; the user:
+      // "Yes to all"). A signed-out phone is still sent to sign-in above.
+      if ((segments as string[]).length === 0 || (segments[0] as string) === 'index') return;
+
       // Event screen, organiser screens, and deep link handler are accessible to authenticated users
       const inJoin = segments[0] === 'join';
       if (inEvent || inMaster || inJoin || segments[0] === 'my-photos' || segments[0] === 'guest-uploads' || segments[0] === 'manage-guests' || segments[0] === 'recycle-bin' || segments[0] === 'reported-photos') return;

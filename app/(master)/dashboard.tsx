@@ -8,7 +8,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { getOrganiserPassword, saveOrganiserSession, openOrganiserLoginExpired } from '../../lib/auth';
 import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
 import { listEvents, organiserChangePassword, joinEvent } from '../../lib/api';
-import { eventEndText } from '../../lib/eventEndDate';
+import { eventEndDay, eventEndTime } from '../../lib/eventEndDate';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { ALBUM_EVENT_NAME } from '../../constants/albumEvent';
@@ -183,7 +183,9 @@ export default function DashboardScreen() {
         <View style={styles.metaRow}>
           <View style={styles.metaItem}>
             <Text style={styles.metaLabel}>EXPIRES</Text>
-            <Text style={styles.metaValue}>{eventEndText(item.expires_at)}</Text>
+            {/* Two fixed lines, the same on both phones (2026-12-17, B4 point 21). */}
+            <Text style={styles.metaValue}>{eventEndDay(item.expires_at)}</Text>
+            <Text style={styles.metaValue}>{eventEndTime(item.expires_at)}</Text>
           </View>
           <View style={styles.metaItem}>
             <Text style={styles.metaLabel}>PHOTOS</Text>
@@ -352,7 +354,7 @@ headerTitle: { ...Typography.sectionHeading, color: Colors.white },
   // The setting marks at the bottom of the card (2026-12-10) — the old badge's look, normal case.
   // 2026-12-16: may wrap to a second line when three marks do not fit beside "Tap to manage →".
   marks: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', flexShrink: 1, marginLeft: 8 },
-  mark: { fontSize: 11, fontWeight: '800', color: '#F4B832', borderWidth: 1, borderColor: '#F4B832', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
+  mark: { flexShrink: 0, fontSize: 11, fontWeight: '800', color: Colors.accent, borderWidth: 1, borderColor: Colors.accent, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
   openEventText: { fontSize: 13, fontWeight: '700', color: Colors.accent },
   empty: { alignItems: 'center', paddingTop: 60 },
   emptyText: { fontSize: 14, color: Colors.textMuted, textAlign: 'center' },

@@ -39,6 +39,13 @@ export function eventEndText(iso: string): string {
   const mm = String(t.getUTCMinutes()).padStart(2, '0');
   return `${eventEndDay(iso)}, ${h12}:${mm} ${h24 < 12 ? 'am' : 'pm'} IST`;
 }
+/** "11:59 pm IST" — the time part of eventEndText, for a date shown on two
+ *  lines (My Events cards, 2026-12-17, B4 point 21). */
+export function eventEndTime(iso: string): string {
+  const day = eventEndDay(iso);
+  const full = eventEndText(iso);
+  return day && full.startsWith(day + ', ') ? full.slice(day.length + 2) : '';
+}
 /** Any moment on India's clock, "16 Dec 2026, 6:52 pm IST" — the bell's
  *  notices and upload entries (2026-12-17, B3 point 16, the user: "Yes to
  *  all"): the same words on every phone, never the phone's own formatter.

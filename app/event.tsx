@@ -3535,7 +3535,7 @@ export default function EventScreen() {
         return (
           <View style={styles.eventHeader}>
             <View style={styles.eventHeaderTopRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, marginRight: 12 }}>
               <TouchableOpacity style={styles.backBtn} onPress={() => {
                 if (bgUploading) {
                   showAlert('Cancel upload?', 'Photos uploaded so far will be saved.', [
@@ -3551,7 +3551,7 @@ export default function EventScreen() {
               }}>
                 <Text style={styles.backText}>←</Text>
               </TouchableOpacity>
-              <Text style={styles.appNameText}>MomentsInFrame</Text>
+              <Text style={styles.appNameText} numberOfLines={1}>MomentsInFrame</Text>
               </View>
               <View style={styles.adminRow}>
                 {isAdmin && (
@@ -3569,7 +3569,7 @@ export default function EventScreen() {
                   setHasUnread(false);
                   setNotificationsVisible(true);
                 }}>
-                  <Text style={styles.adminGearIcon}>🔔</Text>
+                  <Text style={styles.menuBtnText}>🔔</Text>
                   {hasUnread && <View style={styles.notifDot} />}
                 </TouchableOpacity>
                 {/* ⚙️ menu button (was ⋮ until 2026-11-24 — the user: "the ... menu should be replaced with the <gear> everywhere").
@@ -4569,7 +4569,7 @@ export default function EventScreen() {
                     <Swipeable
                       renderRightActions={() => (
                         <TouchableOpacity
-                          style={{ backgroundColor: '#E53E3E', justifyContent: 'center', alignItems: 'center', width: 80, borderRadius: 12, marginLeft: 8 }}
+                          style={{ backgroundColor: Colors.danger, justifyContent: 'center', alignItems: 'center', width: 80, borderRadius: 12, marginLeft: 8 }}
                           onPress={async () => {
                             tripLine({ kind: 'button', op: 'bell-swipe-delete', scr: 'event' }); // ⏱ TRIP LOG 2026-12-14 (the user: "Yes to all")
                             if (userMobile && !(await deleteServerNotification(n.id, slug))) {
@@ -4695,7 +4695,7 @@ export default function EventScreen() {
                   <Swipeable
                     renderRightActions={() => (
                       <TouchableOpacity
-                        style={{ backgroundColor: '#E53E3E', justifyContent: 'center', alignItems: 'center', width: 80, borderRadius: 12, marginLeft: 8 }}
+                        style={{ backgroundColor: Colors.danger, justifyContent: 'center', alignItems: 'center', width: 80, borderRadius: 12, marginLeft: 8 }}
                         onPress={async () => {
                           tripLine({ kind: 'button', op: 'bell-swipe-delete', scr: 'event' }); // ⏱ TRIP LOG 2026-12-14 (the user: "Yes to all")
                           await deleteUploadNotification(slug, item.id);
@@ -4857,7 +4857,8 @@ const styles = StyleSheet.create({
   eventName: { ...Typography.eventName, color: Colors.white, textAlign: 'center', marginBottom: 4 },
   eventCode: { fontSize: 12, color: '#888', textAlign: 'center', marginBottom: 2 },
   // The My Events card mark (app/(master)/dashboard.tsx `mark`), under the event name.
-  eventTypeMark: { alignSelf: 'center', fontSize: 11, fontWeight: '800', color: '#F4B832', borderWidth: 1, borderColor: '#F4B832', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden', marginBottom: 6 },
+  // The app's gold, as the My Events marks (2026-12-17, the user: "Yes to all").
+  eventTypeMark: { alignSelf: 'center', fontSize: 11, fontWeight: '800', color: Colors.accent, borderWidth: 1, borderColor: Colors.accent, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden', marginBottom: 6 },
   eventMeta: { fontSize: 12, color: '#888', textAlign: 'center', marginBottom: 2 },
   eventMetaSub: { fontSize: 12, color: '#666', textAlign: 'center' },
 
@@ -5080,7 +5081,7 @@ const styles = StyleSheet.create({
   notifCardSummary: { fontSize: 13, color: '#22C55E' },
   notifDeleteBtn: { paddingLeft: 12, paddingBottom: 4, paddingTop: 2 },
   notifDeleteText: { fontSize: 28, color: Colors.textMuted, lineHeight: 28 },
-  notifClearAll: { fontSize: 14, fontWeight: '600', color: '#FF4444' },
+  notifClearAll: { fontSize: 14, fontWeight: '600', color: Colors.danger },
   notifBtnRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
   notifViewDupsBtn: { borderWidth: 0.5, borderColor: Colors.cardBorder, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, alignSelf: 'flex-start' },
   notifViewDupsText: { fontSize: 13, fontWeight: '600', color: Colors.accent },

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Colors } from '../constants/colors';
 
 interface Props {
   visible: boolean;
@@ -64,7 +65,7 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   continueBtn: {
-    backgroundColor: '#E8C97E',
+    backgroundColor: Colors.accent, // the app's gold (B4 point 20, 2026-12-17)
     borderRadius: 8,
     paddingVertical: 12,
     paddingHorizontal: 32,

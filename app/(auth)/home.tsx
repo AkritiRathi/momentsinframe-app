@@ -445,17 +445,20 @@ export default function HomeScreen() {
   );
 }
 
-// "today at 8:16 PM" / "tomorrow at 8:16 PM" / "on 2 Nov at 8:16 PM"
+// "today at 8:16 pm IST" / "tomorrow at 8:16 pm IST" / "on 2 Nov at 8:16 pm IST"
+// On INDIA'S clock, the same in every country (2026-12-17, B4 point 23, the
+// user: "Yes to all") — was the phone's own clock with no "IST".
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const INDIA_OFFSET_MS = 330 * 60 * 1000; // India is +5:30 all year
 function describeLoginEnd(at: Date): string {
-  const h = at.getHours() % 12 || 12;
-  const time = `${h}:${String(at.getMinutes()).padStart(2, '0')} ${at.getHours() < 12 ? 'AM' : 'PM'}`;
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const day = new Date(at); day.setHours(0, 0, 0, 0);
-  const diff = Math.round((day.getTime() - today.getTime()) / 86400000);
+  const t = new Date(at.getTime() + INDIA_OFFSET_MS); // read with getUTC* = India's clock
+  const h24 = t.getUTCHours();
+  const time = `${h24 % 12 || 12}:${String(t.getUTCMinutes()).padStart(2, '0')} ${h24 < 12 ? 'am' : 'pm'} IST`;
+  const dayNo = (ms: number) => Math.floor((ms + INDIA_OFFSET_MS) / 86400000); // India's calendar day
+  const diff = dayNo(at.getTime()) - dayNo(Date.now());
   if (diff === 0) return `today at ${time}`;
   if (diff === 1) return `tomorrow at ${time}`;
-  return `on ${at.getDate()} ${MONTHS[at.getMonth()]} at ${time}`;
+  return `on ${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]} at ${time}`;
 }
 
 const styles = StyleSheet.create({
@@ -558,7 +561,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     alignItems: 'center',
   },
-  logoutBtnText: { fontSize: 15, fontWeight: '700', color: '#FF4444' },
+  logoutBtnText: { fontSize: 15, fontWeight: '700', color: Colors.danger },
   okBtn: {
     flex: 1,
     backgroundColor: Colors.accent,
@@ -592,6 +595,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#333',
   },
-  passwordInputError: { borderColor: '#FF4444' },
-  passwordErrorText: { fontSize: 12, color: '#FF4444', marginTop: 6 },
+  passwordInputError: { borderColor: Colors.danger },
+  passwordErrorText: { fontSize: 12, color: Colors.danger, marginTop: 6 },
 });

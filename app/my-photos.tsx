@@ -52,6 +52,7 @@ import GalleryCountLine from '../components/GalleryCountLine';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { readPhotoOrder, inPhotoOrder, orderWords, type PhotoOrder } from '../lib/photoOrder';
+import { BackArrow } from '../components/NavIcons';
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
@@ -1202,7 +1203,7 @@ export default function MyPhotosScreen() {
         }
         <View style={[styles.cameraHeader, { paddingTop: insets.top + 12 }]}>
           <TouchableOpacity onPress={() => { if (hasResultsRef.current) { setMode('results'); return; } router.back(); }}>
-            <Text style={styles.camBackText}>←</Text>
+            <BackArrow style={styles.camBackText} />
           </TouchableOpacity>
           <Text style={styles.cameraTitle}>Find My Photos</Text>
           <View style={{ width: 32 }} />
@@ -1282,7 +1283,7 @@ export default function MyPhotosScreen() {
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={() => { if (downloadMode) { void cancelWithCheck(); return; } router.back(); }}>
-          <Text style={styles.backText}>←</Text>
+          <BackArrow style={styles.backText} />
         </TouchableOpacity>
         <View style={{ alignItems: 'center' }}>
           <Text style={styles.headerTitle}>Find My Photos</Text>

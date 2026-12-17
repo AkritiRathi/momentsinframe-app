@@ -6,6 +6,7 @@ import {
 import { Colors } from '../constants/colors';
 import HintTextInput from './HintTextInput';
 import { saveOrganiserSession } from '../lib/auth';
+import AppIcon from './AppIcons';
 import {
   organiserSetup, organiserChangePassword, organiserResetPassword, sendOtp, verifyOtp,
   isNoConnection, codeSendProblem, NO_CONNECTION,
@@ -119,7 +120,7 @@ export default function OrganiserPasswordPopup({ start, mobile, fullName, onClos
 
   const eye = (key: 'current' | 'next' | 'confirm') => (
     <TouchableOpacity style={styles.pwEye} onPress={() => setShow(s => ({ ...s, [key]: !s[key] }))}>
-      <Text>{show[key] ? '🙈' : '👁️'}</Text>
+      <AppIcon name={show[key] ? 'eyeOff' : 'eye'} />
     </TouchableOpacity>
   );
 

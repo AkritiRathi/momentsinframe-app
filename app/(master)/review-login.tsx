@@ -7,8 +7,7 @@
 // ⛔ Every hook is above the early returns (hook-order rule X29).
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, RefreshControl,
-  ActivityIndicator, Switch,
-} from 'react-native';
+  ActivityIndicator, } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -19,6 +18,7 @@ import { Colors } from '../../constants/colors';
 import { useAlert } from '../../lib/useAlert';
 
 import { eventEndText } from '../../lib/eventEndDate';
+import AppSwitch from '../../components/AppSwitch';
 
 const MASTER_PHONE = '8826388888';
 
@@ -193,7 +193,7 @@ export default function ReviewLoginScreen() {
         <View style={styles.card}>
           <View style={styles.switchRow}>
             <Text style={styles.rowTitle}>Blocked</Text>
-            <Switch
+            <AppSwitch
               value={!!data?.blocked}
               onValueChange={onSwitch}
               disabled={!!busy}

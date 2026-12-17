@@ -12,6 +12,7 @@ import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
 import * as Linking from 'expo-linking';
 import { PRIVACY_URL, TERMS_URL } from '../../constants/config';
+import { BackArrow } from '../../components/NavIcons';
 import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 type Step = 'phone' | 'details';
@@ -249,7 +250,7 @@ export default function NameEntryScreen() {
                 accessibilityLabel="Back to the number"
                 style={[styles.backButton, submitting && { opacity: 0 }]}
               >
-                <Text style={styles.backText}>←</Text>
+                <BackArrow style={styles.backText} />
               </TouchableOpacity>
             )}
             <Text style={[styles.appName, styles.appNameInRow]}>MomentsInFrame</Text>

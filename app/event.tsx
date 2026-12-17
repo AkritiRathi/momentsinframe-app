@@ -1,8 +1,7 @@
 import {
   View, Text, TouchableOpacity, Pressable, StyleSheet, Image, FlatList,
   Modal, ActivityIndicator, Dimensions,
-  Platform, BackHandler, AppState, RefreshControl, Alert, Switch,
-  StyleProp, ViewStyle,
+  Platform, BackHandler, AppState, RefreshControl, Alert, StyleProp, ViewStyle, StatusBar,
 } from 'react-native';
 import { NavRow, ExpandRow, SubRow, SettingsHeader, SETTINGS_PAGE_MARGIN, rowStyles, CardFooterText } from '../components/SettingsRows';
 import PhotoActionRow from '../components/PhotoActionRow';
@@ -79,8 +78,11 @@ import SelectBar from '../components/SelectBar';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { consumeGalleryRestored, photosRemovedSince, photosRemovedSoFar } from '../lib/galleryRefresh';
+import { BackArrow } from '../components/NavIcons';
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 import { tripLine, failWord } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
+import AppSwitch from '../components/AppSwitch';
+import AppIcon from '../components/AppIcons';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 // The grid size: the ONE shared place since 2026-12-09 (lib/photoGrid.ts) — the same numbers this screen always used.
@@ -3549,7 +3551,7 @@ export default function EventScreen() {
                 clearLastEvent();
                 router.canGoBack() ? router.back() : router.replace('/(auth)/home');
               }}>
-                <Text style={styles.backText}>←</Text>
+                <BackArrow style={styles.backText} />
               </TouchableOpacity>
               <Text style={styles.appNameText} numberOfLines={1}>MomentsInFrame</Text>
               </View>
@@ -3569,7 +3571,7 @@ export default function EventScreen() {
                   setHasUnread(false);
                   setNotificationsVisible(true);
                 }}>
-                  <Text style={styles.menuBtnText}>🔔</Text>
+                  <AppIcon name="bell" style={styles.menuBtnText} />
                   {hasUnread && <View style={styles.notifDot} />}
                 </TouchableOpacity>
                 {/* ⚙️ menu button (was ⋮ until 2026-11-24 — the user: "the ... menu should be replaced with the <gear> everywhere").
@@ -3581,7 +3583,7 @@ export default function EventScreen() {
                     setMenuVisible(true);
                   });
                 }}>
-                  <Text style={styles.menuBtnText}>⚙️</Text>
+                  <AppIcon name="gear" style={styles.menuBtnText} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -4388,9 +4390,17 @@ export default function EventScreen() {
         const selectedCount = photoSelectAssets.length - deselectedShowing;
         const dateLabel = photoSelectDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
         return (
-          <Modal animationType="slide" onRequestClose={() => setShowPhotoSelectModal(false)}>
+          <Modal animationType="slide" onRequestClose={() => setShowPhotoSelectModal(false)}
+            // ANDROID ONLY (2026-12-17, the Look group, point 26; the user: "Yes to all"):
+            // the white page also covers the top and bottom bars, so there is no grey band
+            // at the bottom (the footer already keeps the Upload button above the bar).
+            statusBarTranslucent={Platform.OS === 'android'}
+            navigationBarTranslucent={Platform.OS === 'android'}>
+            {/* Android: dark clock + battery on this white page (they were white on white). */}
+            {Platform.OS === 'android' && <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent />}
             <View style={styles.photoSelectContainer}>
-              <View style={styles.photoSelectHeader}>
+              {/* Android: the page now starts under the clock bar, so the header moves down by its height and stays where it was. */}
+              <View style={[styles.photoSelectHeader, Platform.OS === 'android' && { paddingTop: 56 + insets.top }]}>
                 <TouchableOpacity onPress={() => setShowPhotoSelectModal(false)} style={styles.photoSelectCancel}>
                   <Text style={styles.photoSelectCancelText}>Cancel</Text>
                 </TouchableOpacity>
@@ -4410,7 +4420,7 @@ export default function EventScreen() {
               {hasWhatsappAlbum && (
                 <View style={styles.photoSelectFilterRow}>
                   <Text style={styles.photoSelectFilterLabel}>Include WhatsApp photos</Text>
-                  <Switch
+                  <AppSwitch
                     value={includeWhatsapp}
                     onValueChange={toggleIncludeWhatsapp}
                     disabled={photoSelectLoading}

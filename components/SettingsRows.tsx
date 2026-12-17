@@ -23,10 +23,12 @@
 import React, { useEffect, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, Animated, LayoutAnimation,
-  Switch, ActivityIndicator, StyleProp, ViewStyle,
+  ActivityIndicator, StyleProp, ViewStyle,
 } from 'react-native';
 import { Colors } from '../constants/colors';
 
+import { BackArrow, Chevron } from './NavIcons';
+import AppSwitch from './AppSwitch';
 export const SETTINGS_PAGE_MARGIN = 24;
 
 export function NavRow({ label, onPress, style, disabled }: {
@@ -35,7 +37,7 @@ export function NavRow({ label, onPress, style, disabled }: {
   return (
     <TouchableOpacity style={[rowStyles.navRow, disabled && { opacity: 0.4 }, style]} onPress={onPress} disabled={disabled}>
       <Text style={rowStyles.rowText}>{label}</Text>
-      <Text style={rowStyles.arrow}>›</Text>
+      <Chevron style={rowStyles.arrow} />
     </TouchableOpacity>
   );
 }
@@ -58,7 +60,7 @@ export function ExpandRow({ label, open, onToggle, children, style, footer }: {
         onToggle();
       }}>
         <Text style={rowStyles.rowText}>{label}</Text>
-        <Animated.Text style={[rowStyles.arrow, { transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['90deg', '-90deg'] }) }] }]}>›</Animated.Text>
+        <Chevron style={rowStyles.arrow} animatedTransform={[{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['90deg', '-90deg'] }) }]} />
       </TouchableOpacity>
       {open && children}
       {footer ? <View style={rowStyles.groupFooter}>{footer}</View> : null}
@@ -72,7 +74,7 @@ export function SubRow({ label, onPress, mark = 'chevron' }: {
   return (
     <TouchableOpacity style={rowStyles.subRow} onPress={onPress}>
       <Text style={rowStyles.subRowText}>{label}</Text>
-      {mark === 'chevron' && <Text style={rowStyles.arrow}>›</Text>}
+      {mark === 'chevron' && <Chevron style={rowStyles.arrow} />}
       {mark === 'tick' && <Text style={rowStyles.tick}>✓</Text>}
     </TouchableOpacity>
   );
@@ -121,7 +123,7 @@ export function SwitchRow({
         </View>
         {busy
           ? <ActivityIndicator color={Colors.accent} />
-          : <Switch
+          : <AppSwitch
               value={value}
               onValueChange={onValueChange}
               disabled={disabled}
@@ -142,7 +144,7 @@ export function CardFooterText({ label }: { label: string }) {
     <View style={[rowStyles.footerRow, { marginTop: 0 }]}>
       <Text style={[rowStyles.footerText, { color: Colors.textMuted }]}>{label}</Text>
       {/* an invisible › keeps the row exactly as tall as "Allowed Guests (n) ›" (the user, 2026-12-15: "Yes do it") */}
-      <Text style={[rowStyles.arrow, { color: 'transparent' }]}>›</Text>
+      <Chevron style={[rowStyles.arrow, { color: 'transparent' }]} />
     </View>
   );
 }
@@ -151,7 +153,7 @@ export function CardFooterRow({ label, onPress }: { label: string; onPress: () =
   return (
     <TouchableOpacity style={rowStyles.footerRow} onPress={onPress}>
       <Text style={rowStyles.footerText}>{label}</Text>
-      <Text style={[rowStyles.arrow, { color: Colors.accent }]}>›</Text>
+      <Chevron style={[rowStyles.arrow, { color: Colors.accent }]} />
     </TouchableOpacity>
   );
 }
@@ -178,7 +180,7 @@ export function CardFooterSwitch({ label, status, info, infoOpen, onInfoPress, v
       </View>
       {busy
         ? <ActivityIndicator color={Colors.accent} />
-        : <Switch
+        : <AppSwitch
             value={value}
             onValueChange={onValueChange}
             trackColor={{ false: '#333', true: Colors.accent }}
@@ -193,7 +195,7 @@ export function SettingsHeader({ title, onBack }: { title: string; onBack: () =>
   return (
     <View style={rowStyles.header}>
       <TouchableOpacity onPress={onBack} style={{ width: 40 }}>
-        <Text style={rowStyles.headerBack}>←</Text>
+        <BackArrow style={rowStyles.headerBack} />
       </TouchableOpacity>
       <Text style={rowStyles.headerTitle}>{title}</Text>
       <View style={{ width: 40 }} />

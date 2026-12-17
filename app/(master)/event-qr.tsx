@@ -8,6 +8,7 @@ import * as Sharing from 'expo-sharing';
 import * as Print from 'expo-print';
 import { Colors } from '../../constants/colors';
 
+import { BackArrow } from '../../components/NavIcons';
 export default function EventQRScreen() {
   const router = useRouter();
   const { name, join_code } = useLocalSearchParams<{ name: string; join_code: string }>();
@@ -57,7 +58,7 @@ export default function EventQRScreen() {
       </View>
 
       <TouchableOpacity style={styles.back} onPress={() => router.back()}>
-        <Text style={styles.backText}>←</Text>
+        <BackArrow style={styles.backText} />
       </TouchableOpacity>
 
       <View style={styles.body}>

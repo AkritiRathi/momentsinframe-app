@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, BackHandler } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, BackHandler, Platform } from 'react-native';
 import { Colors } from '../constants/colors';
+import { noFontPadding } from '../constants/typography';
 import { tripLine } from './tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 // ⏱ 2026-12-12 THE TRIP LOG: every pop-up shown and the button tapped — the
@@ -185,8 +186,16 @@ function twoSideBySide(buttons: AlertButton[], rowButtons: boolean): { left: Ale
   return { left: buttons[1], right: buttons[0] };
 }
 
+// Android only: short pop-up messages left-aligned (point 27).
+const SHORT_LEFT = Platform.OS === 'android';
+
 export function useAlert() {
   const [config, setConfig] = useState<AlertConfig | null>(null);
+  // ANDROID ONLY (2026-12-17, the Look group, point 27; the user: "Yes to all"):
+  // how many lines the message takes. A short message (1-2 lines) is not
+  // justified, so its first line is never stretched across the card. Longer
+  // messages stay justified (the 2026-11-27 decision). The iPhone is unchanged.
+  const [msgLines, setMsgLines] = useState(0);
 
   useEffect(() => {
     if (!config) return;
@@ -209,6 +218,7 @@ export function useAlert() {
   // drawn exactly as before.
   function showAlert(title: string, message?: string, buttons: AlertButton[] = [{ text: 'OK' }], detail?: string, rowButtons?: boolean, justify?: boolean, backCloses?: boolean, tip?: string) {
     try { tripLine({ kind: 'popup', op: 'shown', code: popupCode(title, message), n: { buttons: buttons.length } }); } catch { /* never fail */ } // ⏱ TRIP LOG
+    setMsgLines(0);
     setConfig({ title, message, detail, buttons, rowButtons, justify, backCloses, tip });
   }
 
@@ -278,7 +288,9 @@ export function useAlert() {
                 )}
               </View>
             ) : (
-              <Text style={[alertStyles.message, config.justify && alertStyles.messageJustify]}>{config.message}</Text>
+              <Text
+                style={[alertStyles.message, config.justify && alertStyles.messageJustify, SHORT_LEFT && msgLines > 0 && msgLines <= 2 && alertStyles.messageShort]}
+                onTextLayout={SHORT_LEFT ? (e) => setMsgLines(e.nativeEvent.lines.length) : undefined}>{config.message}</Text>
             )
           ) : null}
           {config.tip ? (
@@ -333,10 +345,11 @@ export function useAlert() {
 export const alertStyles = StyleSheet.create({
   overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.65)', zIndex: 300, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 32 },
   card: { width: '100%', backgroundColor: '#1c1c1e', borderRadius: 16, padding: 24, borderWidth: 0.5, borderColor: '#333' },
-  title: { fontSize: 18, fontWeight: '600', color: Colors.white, textAlign: 'center', marginBottom: 8 },
+  title: { ...noFontPadding, fontSize: 18, fontWeight: '600', color: Colors.white, textAlign: 'center', marginBottom: 8 },
   // ⭐ Every pop-up message is justified (2026-11-27, the user's "Yes" — was
   // left-aligned, with `justify` only on the download pop-ups since 2026-11-07).
-  message: { fontSize: 15, color: Colors.textMuted, lineHeight: 21, textAlign: 'justify', marginBottom: 16 },
+  message: { ...noFontPadding, fontSize: 15, color: Colors.textMuted, lineHeight: 21, textAlign: 'justify', marginBottom: 16 },
+  messageShort: { textAlign: 'left' },
   messageJustify: { textAlign: 'justify' },
   tipLabel: { color: Colors.accent, fontWeight: '700' },
   // Bulleted messages: the block keeps the message's bottom gap; its lines do not.
@@ -352,10 +365,10 @@ export const alertStyles = StyleSheet.create({
   // Red pop-up buttons (2026-11-10, the user's "Yes"): solid red, bold white
   // text — the same look as Continue, Delete Account and Delete Event.
   btnDestructive: { backgroundColor: Colors.danger, borderColor: Colors.danger },
-  btnText: { fontSize: 16, fontWeight: '600', color: Colors.white },
+  btnText: { ...noFontPadding, fontSize: 16, fontWeight: '600', color: Colors.white },
   btnPrimaryText: { color: Colors.background },
   btnCancelText: { color: Colors.textMuted, fontWeight: '400' },
   btnDestructiveText: { color: '#fff', fontWeight: '800' },
   detailCard: { backgroundColor: '#111', borderRadius: 12, padding: 14, marginBottom: 16 },
-  detailText: { fontSize: 15, fontWeight: '600', color: Colors.white, textAlign: 'center', lineHeight: 22 },
+  detailText: { ...noFontPadding, fontSize: 15, fontWeight: '600', color: Colors.white, textAlign: 'center', lineHeight: 22 },
 });

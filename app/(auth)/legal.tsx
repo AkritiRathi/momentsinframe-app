@@ -6,6 +6,7 @@ import * as Linking from 'expo-linking';
 import { Colors } from '../../constants/colors';
 import { PRIVACY_URL, TERMS_URL } from '../../constants/config';
 
+import { BackArrow } from '../../components/NavIcons';
 // ⭐ PRIVACY POLICY / TERMS OF USE INSIDE THE APP (2026-11-07, the user's
 // decision: "Can we make a page for each" — opened from Home and from the
 // sign-in consent line instead of the phone's browser).
@@ -91,7 +92,7 @@ export default function LegalScreen() {
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-          <Text style={styles.back}>←</Text>
+          <BackArrow style={styles.back} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>{title}</Text>
       </View>

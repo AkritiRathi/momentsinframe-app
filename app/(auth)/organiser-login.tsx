@@ -13,6 +13,8 @@ import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
 
+import { BackArrow } from '../../components/NavIcons';
+import AppIcon from '../../components/AppIcons';
 type Mode = 'checking' | 'setup' | 'login' | 'forgot';
 
 export default function OrganiserLoginScreen() {
@@ -238,7 +240,7 @@ export default function OrganiserLoginScreen() {
     return (
       <SafeAreaView style={styles.container}>
         <TouchableOpacity style={styles.back} onPress={() => { resetFields(); setForgotStep('send'); setOtp(''); setMode('login'); }}>
-          <Text style={styles.backText}>←</Text>
+          <BackArrow style={styles.backText} />
         </TouchableOpacity>
         <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -296,7 +298,7 @@ export default function OrganiserLoginScreen() {
                     autoCapitalize="none"
                   />
                   <TouchableOpacity style={styles.eyeBtn} onPress={() => setShowPassword(v => !v)}>
-                    <Text style={styles.eyeIcon}>{showPassword ? '🙈' : '👁️'}</Text>
+                    <AppIcon name={showPassword ? 'eyeOff' : 'eye'} style={styles.eyeIcon} />
                   </TouchableOpacity>
                 </View>
                 <Text style={styles.label}>CONFIRM PASSWORD</Text>
@@ -328,7 +330,7 @@ export default function OrganiserLoginScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <TouchableOpacity style={styles.back} onPress={() => router.back()}>
-        <Text style={styles.backText}>←</Text>
+        <BackArrow style={styles.backText} />
       </TouchableOpacity>
 
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -353,7 +355,7 @@ export default function OrganiserLoginScreen() {
               autoCapitalize="none"
             />
             <TouchableOpacity style={styles.eyeBtn} onPress={() => setShowPassword(v => !v)}>
-              <Text style={styles.eyeIcon}>{showPassword ? '🙈' : '👁️'}</Text>
+              <AppIcon name={showPassword ? 'eyeOff' : 'eye'} style={styles.eyeIcon} />
             </TouchableOpacity>
           </View>
 

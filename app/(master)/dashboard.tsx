@@ -13,6 +13,8 @@ import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { ALBUM_EVENT_NAME } from '../../constants/albumEvent';
 import { useAlert } from '../../lib/useAlert';
+import { BackArrow } from '../../components/NavIcons';
+import AppIcon from '../../components/AppIcons';
 import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 type Event = {
@@ -228,7 +230,7 @@ export default function DashboardScreen() {
       <View style={styles.header}>
         {/* ⭐ 2026-12-11 (the user: "Yes"): ← goes to Home, exactly as "Switch to Guest". */}
         <TouchableOpacity onPress={handleSwitchToGuest} style={styles.backBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-          <Text style={styles.backArrow}>←</Text>
+          <BackArrow style={styles.backArrow} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.headerTitle}>My Events</Text>
@@ -249,7 +251,7 @@ export default function DashboardScreen() {
               setSettingsVisible(true);
             });
           }}>
-            <Text style={styles.settingsIcon}>⚙️</Text>
+            <AppIcon name="gear" style={styles.settingsIcon} />
           </TouchableOpacity>
           )}
         </View>

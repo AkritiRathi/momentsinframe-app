@@ -54,6 +54,7 @@ import GalleryCountLine from '../components/GalleryCountLine';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { readPhotoOrder, inPhotoOrder, orderWords, type PhotoOrder } from '../lib/photoOrder';
+import { BackArrow } from '../components/NavIcons';
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
@@ -1356,7 +1357,7 @@ export default function GuestUploadsScreen() {
                   if (mode !== 'normal') { void cancelWithCheck(); return; }
                   router.back();
                 }}>
-                  <Text style={styles.backText}>←</Text>
+                  <BackArrow style={styles.backText} />
                 </TouchableOpacity>
                 <Text style={styles.appNameText}>Guest Uploads</Text>
               </View>

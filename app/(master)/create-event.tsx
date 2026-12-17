@@ -16,6 +16,8 @@ import { useAlert } from '../../lib/useAlert';
 import { SwitchRow, BulletLines } from '../../components/SettingsRows';
 import { ALBUM_EVENT_NAME, ALBUM_EVENT_BULLETS_CREATE } from '../../constants/albumEvent';
 
+import { BackArrow } from '../../components/NavIcons';
+import AppIcon from '../../components/AppIcons';
 // Shown on both create pop-ups (2026-12-16): no route can rename an event.
 const NAME_CANNOT_CHANGE = 'The event name cannot be changed later.';
 
@@ -135,7 +137,7 @@ export default function CreateEventScreen() {
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <TouchableOpacity style={styles.back} onPress={() => router.back()}>
-            <Text style={styles.backText}>←</Text>
+            <BackArrow style={styles.backText} />
           </TouchableOpacity>
 
           <View style={styles.body}>
@@ -156,7 +158,7 @@ export default function CreateEventScreen() {
               <Text style={expiryDate ? styles.dateBtnText : styles.dateBtnPlaceholder}>
                 {expiryDate ? formatDisplay(expiryDate) : 'Select date'}
               </Text>
-              <Text style={styles.dateIcon}>📅</Text>
+              <AppIcon name="calendar" style={styles.dateIcon} />
             </TouchableOpacity>
             <Text style={styles.hint}>Guests lose access after this date.</Text>
 

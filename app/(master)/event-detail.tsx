@@ -27,6 +27,7 @@ import { PersonLines } from '../../components/PersonLines';
 import { NavRow, SwitchRow, CardFooterRow, CardFooterSwitch, BulletLines, rowStyles } from '../../components/SettingsRows';
 import { ALBUM_EVENT_NAME, ALBUM_EVENT_BULLETS_SETTINGS, ALBUM_EVENT_BULLETS_NOT_CHOSEN, ALBUM_EVENT_NOT_USED, ALBUM_EVENT_ADMIN_PANEL_LINE, ALBUM_EVENT_ADMIN_POWERS } from '../../constants/albumEvent';
 
+import { BackArrow } from '../../components/NavIcons';
 // ⛔ ONE MATCH RULE FOR EVERY PEOPLE-SEARCH ON THIS SCREEN. Three lists use
 // it, so they cannot drift apart (app/manage-guests.tsx carries the same rule). It matches anything a row can DISPLAY: the
 // name from the organiser's contacts, the name the person registered with,
@@ -1011,7 +1012,7 @@ export default function EventDetailScreen() {
         <>
         <View style={styles.pageHeader}>
           <TouchableOpacity onPress={() => { setSettingsOpen(false); setOpenInfo(null); }}>
-            <Text style={styles.back}>←</Text>
+            <BackArrow style={styles.back} />
           </TouchableOpacity>
           <Text style={styles.pageTitle}>Event Settings</Text>
         </View>
@@ -1119,7 +1120,7 @@ export default function EventDetailScreen() {
         <>
         <View style={styles.pageHeader}>
           <TouchableOpacity onPress={() => router.back()}>
-            <Text style={styles.back}>←</Text>
+            <BackArrow style={styles.back} />
           </TouchableOpacity>
           <Text style={styles.pageTitle}>Manage Event</Text>
         </View>

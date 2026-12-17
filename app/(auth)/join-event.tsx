@@ -18,6 +18,8 @@ import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
 import { eventEndText } from '../../lib/eventEndDate';
+import { BackArrow, Chevron } from '../../components/NavIcons';
+import AppIcon from '../../components/AppIcons';
 import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 function isExpired(expiresAt: string): boolean {
@@ -358,7 +360,7 @@ export default function JoinEventScreen() {
         </View>
         {rejoining === item.slug
           ? <ActivityIndicator size="small" color={Colors.accent} />
-          : canOpen && <Text style={styles.eventArrow}>›</Text>
+          : canOpen && <Chevron style={styles.eventArrow} />
         }
         {expired && <View style={styles.expiredBadge}><Text style={styles.expiredBadgeText}>Expired</Text></View>}
       </TouchableOpacity>
@@ -492,7 +494,7 @@ export default function JoinEventScreen() {
 
       <View style={styles.back}>
         <TouchableOpacity onPress={() => router.back()}>
-          <Text style={styles.backText}>←</Text>
+          <BackArrow style={styles.backText} />
         </TouchableOpacity>
         <Text style={styles.appName}>MomentsInFrame</Text>
       </View>
@@ -511,7 +513,7 @@ export default function JoinEventScreen() {
           <Text style={styles.currentEventText}>Your events ({visibleEvents.length})</Text>
           {checkingEvents
             ? <ActivityIndicator size="small" color={Colors.accent} />
-            : visibleEvents.length > 0 && <Text style={styles.eventArrow}>›</Text>
+            : visibleEvents.length > 0 && <Chevron style={styles.eventArrow} />
           }
         </TouchableOpacity>
         {/* One line, "Try again" as the last words (the user, 2026-11-05:
@@ -556,7 +558,7 @@ export default function JoinEventScreen() {
         <View style={styles.divider} />
 
         <TouchableOpacity style={styles.qrButton} onPress={openScanner}>
-          <Text style={styles.qrIcon}>📷</Text>
+          <AppIcon name="camera" style={styles.qrIcon} />
           <Text style={styles.qrText}>Scan QR code instead</Text>
         </TouchableOpacity>
       </ScrollView>

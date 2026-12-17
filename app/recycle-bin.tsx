@@ -22,6 +22,7 @@ import PhotoLightbox, { type LightboxBusy } from '../components/PhotoLightbox';
 import { useAlert } from '../lib/useAlert';
 import { getRecycleBin, recycleBinRestore, recycleBinDeletePermanently, RecycleBinPhoto } from '../lib/api';
 import { markGalleryRestored } from '../lib/galleryRefresh';
+import AppIcon from '../components/AppIcons';
 import { perfView } from '../lib/perf'; // ⏱ TRIP LOG fix 4 (2026-12-12) — remove after the trip
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
@@ -576,7 +577,7 @@ export default function RecycleBinScreen() {
                       means BLOCKED and nothing else (convention 2026-10-21). */}
                   {!mine && (
                     <View style={styles.lock}>
-                      <Text style={styles.lockText}>🔒</Text>
+                      <AppIcon name="lock" style={styles.lockText} />
                     </View>
                   )}
                   {/* Handed over to me (the Organiser) from an Admin's bin

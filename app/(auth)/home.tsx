@@ -20,6 +20,8 @@ import YourDetailsPage from '../../components/YourDetailsPage';
 import { tripLine, pauseTripLog, resumeTripLog, clearTripLog } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import { Image as ExpoImage } from 'expo-image';
 
+import { Chevron } from '../../components/NavIcons';
+import AppIcon from '../../components/AppIcons';
 // ⭐ 2026-12-12 ([thumb-cache-name], the user: "on logout and Delete account
 // only" → "Yes for all"): empty the app's photo store (small + full-screen
 // copies) when the person logs out or deletes the account, so no event photos
@@ -380,7 +382,7 @@ export default function HomeScreen() {
               setSettingsVisible(true);
             });
           }}>
-            <Text style={styles.settingsIcon}>⚙️</Text>
+            <AppIcon name="gear" style={styles.settingsIcon} />
           </TouchableOpacity>
         </View>
         <Text style={styles.heading}>
@@ -404,25 +406,25 @@ export default function HomeScreen() {
 
         <TouchableOpacity style={styles.cardPrimary} onPress={() => router.push('/(auth)/join-event')}>
           <View style={[styles.iconWrap, styles.iconPrimary]}>
-            <Text style={styles.iconText}>📷</Text>
+            <AppIcon name="camera" style={styles.iconText} color={Colors.background} />
           </View>
           <View style={styles.cardBody}>
             <Text style={styles.cardTitleDark}>Guest login</Text>
             <Text style={styles.cardDescDark}>Enter an event code to view and share photos.</Text>
           </View>
-          <Text style={styles.arrowDark}>›</Text>
+          <Chevron style={styles.arrowDark} />
         </TouchableOpacity>
 
         {isWhitelisted && (
         <TouchableOpacity style={styles.cardSecondary} onPress={() => router.push('/(auth)/organiser-login')}>
           <View style={[styles.iconWrap, styles.iconSecondary]}>
-            <Text style={styles.iconText}>🎬</Text>
+            <AppIcon name="clapper" style={styles.iconText} />
           </View>
           <View style={styles.cardBody}>
             <Text style={styles.cardTitleLight}>Organiser login</Text>
             <Text style={styles.cardDescLight}>Create and manage your own events.</Text>
           </View>
-          <Text style={styles.arrowLight}>›</Text>
+          <Chevron style={styles.arrowLight} />
         </TouchableOpacity>
         )}
 

@@ -153,7 +153,7 @@ function headingCode(title: string): string {
   } catch { return 'other'; }
 }
 
-type AlertButton = {
+export type AlertButton = {
   text: string;
   style?: 'default' | 'cancel' | 'destructive';
   onPress?: () => void;
@@ -197,14 +197,32 @@ export function useAlert() {
   // messages stay justified (the 2026-11-27 decision). The iPhone is unchanged.
   const [msgLines, setMsgLines] = useState(0);
 
+  // ⭐ ANDROID BACK ON A POP-UP (2026-12-17, point 35; the user: "Yes to all" —
+  // widening the 2026-11-30 S11 "other pop-ups unchanged"): Back = Cancel on
+  // EVERY pop-up. A pop-up with a Cancel button: Back presses Cancel (its own
+  // onPress runs, so a waiting question gets its "no"). A pop-up with ONE button
+  // (e.g. OK): Back presses it. A pop-up with 2+ buttons and no Cancel: Back
+  // does nothing, as before (no choice is made for the person). `backCloses`
+  // pop-ups keep their 2026-11-30 behaviour (close without pressing a button).
+  // The iPhone has no Back button — unchanged.
+  function handleBack(cfg: AlertConfig): boolean {
+    if (cfg.backCloses) { setConfig(null); return true; }
+    const cancel = cfg.buttons.find(b => b.style === 'cancel');
+    const pick = cancel ?? (cfg.buttons.length === 1 ? cfg.buttons[0] : null);
+    if (!pick) return false;
+    try { tripLine({ kind: 'popup', op: 'back-' + (pick.style ?? 'default'), code: popupCode(cfg.title, cfg.message), n: { i: cfg.buttons.indexOf(pick) } }); } catch { /* never fail */ } // ⏱ TRIP LOG
+    setConfig(null); pick.onPress?.();
+    return true;
+  }
+
   useEffect(() => {
     if (!config) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (config.backCloses) setConfig(null);
-      return true;
+      handleBack(config);
+      return true; // a pop-up is open: Back never reaches the screen behind it
     });
     return () => sub.remove();
-  }, [config]);
+  }, [config]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // `justify` (2026-11-07, the user's yes): justified message text — used by
   // the download pop-ups. Since 2026-11-27 EVERY message is justified (see
@@ -225,9 +243,8 @@ export function useAlert() {
   // For a screen that handles Android's back button itself (the Event screen,
   // the full-screen photo): true = it closed a pop-up that back may close.
   function backAlert(): boolean {
-    if (!config?.backCloses) return false;
-    setConfig(null);
-    return true;
+    if (!config) return false;
+    return handleBack(config);
   }
 
   const alertOverlay = config ? (() => {

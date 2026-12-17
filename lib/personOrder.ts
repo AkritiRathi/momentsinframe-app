@@ -28,3 +28,15 @@ export function sortPeople<T>(list: T[], keys: Keys<T>): T[] {
     return ga !== gb ? ga - gb : ka.localeCompare(kb, undefined, { sensitivity: 'base' });
   });
 }
+
+// ⭐ THE ONE SHOWN NAME of a person picked in a list (2026-12-17, the user: "why
+// are you showing the contact name instead of the login name" → "Yes to all"):
+// the signed-in name, else the name in this phone's contacts, else the number.
+// Used by the people-list page (components/PeopleListPage.tsx) for the
+// "Selected:" line and the confirmation card, on Manage Guests and Allowed Guests.
+export function shownPersonName(signedIn: string | null | undefined, contact: string | null | undefined, phone: string): string {
+  const s = (signedIn ?? '').trim();
+  if (s) return s;
+  const c = (contact ?? '').trim();
+  return c || phone;
+}

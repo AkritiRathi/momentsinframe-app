@@ -19,9 +19,8 @@ import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
 import SearchBox from '../../components/SearchBox';
 import ContactMultiPicker, { PickedGuest } from '../../components/ContactMultiPicker';
-import SelectionBar, { SELECTION_BAR_SPACE } from '../../components/SelectionBar';
-import ConfirmListCard from '../../components/ConfirmListCard';
-import { sortPeople } from '../../lib/personOrder';
+import PeopleListPage, { usePeopleMarks, MarkButton, markedRowStyle } from '../../components/PeopleListPage';
+import { sortPeople, shownPersonName } from '../../lib/personOrder';
 import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-16) — remove after the trip
 import { PersonLines } from '../../components/PersonLines';
 import { NavRow, SwitchRow, CardFooterRow, CardFooterSwitch, BulletLines, rowStyles } from '../../components/SettingsRows';
@@ -175,12 +174,10 @@ export default function EventDetailScreen() {
   const [coadminListSearch, setCoadminListSearch] = useState('');
   const [allowedSearch, setAllowedSearch] = useState('');
   // Allowed Guests → Remove several at once (2026-12-17, the user: "Yes to all"):
-  // a row's Remove MARKS the person (newest first); the shared bottom bar and one
-  // confirmation remove them all in one request.
-  const [removeMarks, setRemoveMarks] = useState<{ phone: string; name: string }[]>([]);
-  const [confirmingRemove, setConfirmingRemove] = useState(false);
-  const [removingGuests, setRemovingGuests] = useState(false);
-  const removingRef = useRef(false); // one removal per tap, even a very fast double tap (review fix 2026-12-17)
+  // a row's Remove MARKS the person (newest first); one confirmation removes them
+  // all in one request. The page itself is the shared components/PeopleListPage.tsx
+  // (also Manage Guests — the user, 2026-12-17: "Yes to all").
+  const removeMarks = usePeopleMarks(showAlert, 'removed', () => setShowGuestsPanel(false));
   // ⛔ DEFAULTS TO 'guest' SINCE 2026-10-20. 'coadmin' is no longer
   // displayable — its modals are gone — so starting there would mean a
   // future mistake produced a button that SILENTLY DID NOTHING. In a public
@@ -294,7 +291,7 @@ export default function EventDetailScreen() {
   // android back) is pressed. This has to be universal."): a panel's search is
   // emptied whenever the panel closes — by ×, Android Back or any other way out.
   // (The contact page and Manage Guests start empty anyway: they are closed for good.)
-  useEffect(() => { if (!showGuestsPanel) { setAllowedSearch(''); setRemoveMarks([]); setConfirmingRemove(false); } }, [showGuestsPanel]);
+  useEffect(() => { if (!showGuestsPanel) { setAllowedSearch(''); removeMarks.clear(); } }, [showGuestsPanel]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!showCoadminPanel) setCoadminListSearch(''); }, [showCoadminPanel]);
   useEffect(() => { if (!showCoadminPicker) setCoadminSearch(''); }, [showCoadminPicker]);
 
@@ -921,46 +918,23 @@ export default function EventDetailScreen() {
   }
 
   // ⭐ Remove several (2026-12-17, the user: "tapping the remove button opens a row at
-  // the bottom like select from contacts" → "Yes to all"). Remove marks / Undo unmarks.
-  function toggleRemoveMark(phone: string, name: string) {
-    if (removingGuests) return;
-    setRemoveMarks(prev => (prev.some(m => m.phone === phone) ? prev.filter(m => m.phone !== phone) : [{ phone, name }, ...prev]));
-  }
-
-  // Bar Cancel / × / Android Back with marks: ask first (as on the contact page).
-  function askDiscardRemove(thenClose: boolean) {
-    const n = removeMarks.length;
-    showAlert('Discard your selection?', `The ${n === 1 ? '1 guest' : `${n} guests`} you marked will not be removed.`, [
-      { text: 'Keep selecting', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => { setRemoveMarks([]); if (thenClose) setShowGuestsPanel(false); } },
-    ]);
-  }
-
-  function closeGuestsPanel() {
-    if (removingGuests) return;
-    if (removeMarks.length > 0) { askDiscardRemove(true); return; }
-    setShowGuestsPanel(false);
-  }
-
-  async function removeMarkedGuests() {
-    if (removingRef.current || removeMarks.length === 0 || !params.organiserPhone) return;
-    removingRef.current = true;
-    setRemovingGuests(true);
-    try {
-      const pw = await getOrganiserPassword();
-      if (!pw) { setConfirmingRemove(false); setShowGuestsPanel(false); openOrganiserLoginExpired(router); return; }
-      const result = await removeAllowedGuests(params.slug, params.organiserPhone, pw, removeMarks.map(m => m.phone));
-      if (result?.error) { setConfirmingRemove(false); showAlert('Error', result.error); return; }
-      setRemoveMarks([]);
-      setConfirmingRemove(false);
-      await loadAllowedGuests();
-    } catch {
-      setConfirmingRemove(false);
-      showAlert('Error', "Couldn't remove. Please check your connection and try again.");
-    } finally {
-      removingRef.current = false;
-      setRemovingGuests(false);
-    }
+  // the bottom like select from contacts" → "Yes to all"). Remove marks / Undo unmarks;
+  // marks, bar, card, Discard and × / Back are the shared page's (PeopleListPage).
+  function removeMarkedGuests() {
+    if (!params.organiserPhone) return;
+    void removeMarks.run(async list => {
+      try {
+        const pw = await getOrganiserPassword();
+        if (!pw) { removeMarks.setConfirming(false); setShowGuestsPanel(false); openOrganiserLoginExpired(router); return; }
+        const result = await removeAllowedGuests(params.slug, params.organiserPhone!, pw, list.map(m => m.phone));
+        if (result?.error) { removeMarks.setConfirming(false); showAlert('Error', result.error); return; }
+        removeMarks.clear();
+        await loadAllowedGuests();
+      } catch {
+        removeMarks.setConfirming(false);
+        showAlert('Error', "Couldn't remove. Please check your connection and try again.");
+      }
+    });
   }
 
   async function handleRemoveCoadmin(phone: string, name: string | null) {
@@ -1588,19 +1562,16 @@ export default function EventDetailScreen() {
           onRequestClose={() => {
             // Android Back: a pop-up on top keeps it; then the Remove confirmation; then the Discard question.
             if (isAlertVisible) { backAlert(); return; }
-            if (confirmingRemove) { if (!removingGuests) setConfirmingRemove(false); return; }
-            closeGuestsPanel();
+            removeMarks.back();
           }}
         >
           <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-            <View style={styles.panelHeader}>
-              <Text style={styles.panelTitle}>Allowed Guests{allowedGuests.length > 0 ? ` (${allowedGuests.length})` : ''}</Text>
-              <TouchableOpacity onPress={closeGuestsPanel}>
-                <Text style={styles.panelClose}>×</Text>
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.panelDesc}>Only guests on this list can join the event. Add guests by their phone number and they'll be able to enter the event code and join.</Text>
-            <SearchBox value={allowedSearch} onChangeText={setAllowedSearch} wrapStyle={styles.searchWrapNoLine} />
+            <PeopleListPage
+              title={`Allowed Guests${allowedGuests.length > 0 ? ` (${allowedGuests.length})` : ''}`}
+              description="Only guests on this list can join the event. Add guests by their phone number and they'll be able to enter the event code and join."
+              search={allowedSearch}
+              onSearch={setAllowedSearch}
+              belowSearch={<>
             {/* 2026-12-16 (the user: "Yes to all"): "Add Guest" (no "+") under the search
                 box, always in view — it used to be at the very bottom of the list.
                 2026-12-17: right under the box; the dividing line now sits under Add Guest. */}
@@ -1616,7 +1587,15 @@ export default function EventDetailScreen() {
                 }
               </TouchableOpacity>
             </View>
-            <ScrollView contentContainerStyle={styles.panelScroll}>
+              </>}
+              marks={removeMarks}
+              actionVerb="Remove"
+              danger
+              confirmSubtitle="They will no longer be able to access this event."
+              busyLabel="Removing..."
+              onRun={removeMarkedGuests}
+              bottomInset={insets.bottom}
+            >
               {allowedGuestsLoading ? (
                 <ActivityIndicator color={Colors.accent} style={{ marginVertical: 20 }} />
               ) : (
@@ -1649,19 +1628,21 @@ export default function EventDetailScreen() {
                         // (2026-12-16, the user: "Yes to all" — it used to fall back
                         // to the name added with, the same as line 2).
                         const signedInName = g.appName;
-                        const marked = removeMarks.some(m => m.phone === g.phone);
+                        const marked = removeMarks.isMarked(g.phone);
                         return (
                           <View key={g.phone} style={styles.coadminRow}>
-                            <View style={[styles.coadminInfo, marked && styles.markedRow]}>
+                            <View style={[styles.coadminInfo, marked && markedRowStyle]}>
                               <PersonLines name={signedInName} contactName={contactName} phone={g.phone} photoCount={g.photo_count ?? 0} />
                             </View>
-                            {/* Remove marks the person; Undo unmarks (2026-12-17). */}
-                            <TouchableOpacity
-                              style={marked ? styles.undoBtn : styles.removeBtn}
-                              onPress={() => toggleRemoveMark(g.phone, signedInName || contactName || 'Not signed in yet')}
-                            >
-                              <Text style={marked ? styles.undoBtnText : styles.removeBtnText}>{marked ? 'Undo' : 'Remove'}</Text>
-                            </TouchableOpacity>
+                            {/* Remove marks the person; Undo unmarks (2026-12-17). The shown name is
+                                the one rule (lib/personOrder.ts shownPersonName). */}
+                            <MarkButton
+                              marked={marked}
+                              label="Remove"
+                              tone="red"
+                              disabled={removeMarks.running}
+                              onPress={() => { removeMarks.toggle({ phone: g.phone, name: shownPersonName(signedInName, contactName, g.phone) }); }}
+                            />
                           </View>
                         );
                       })
@@ -1716,31 +1697,7 @@ export default function EventDetailScreen() {
                   }
                 </>
               )}
-              {removeMarks.length > 0 && <View style={{ height: SELECTION_BAR_SPACE }} />}
-            </ScrollView>
-            {removeMarks.length > 0 && (
-              <SelectionBar
-                names={removeMarks.map(m => m.name)}
-                actionLabel={`Remove ${removeMarks.length === 1 ? '1 guest' : `${removeMarks.length} guests`}`}
-                danger
-                onCancel={() => askDiscardRemove(false)}
-                onAction={() => setConfirmingRemove(true)}
-                bottomInset={insets.bottom}
-              />
-            )}
-            {confirmingRemove && (
-              <ConfirmListCard
-                title={`Remove ${removeMarks.length === 1 ? '1 guest' : `${removeMarks.length} guests`}?`}
-                subtitle="They will no longer be able to access this event."
-                people={[...removeMarks].sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base' })).map(m => ({ name: m.name, numbers: [{ phone: m.phone }] }))}
-                actionLabel={`Remove ${removeMarks.length === 1 ? '1 guest' : `${removeMarks.length} guests`}`}
-                busyLabel="Removing..."
-                busy={removingGuests}
-                danger
-                onAction={removeMarkedGuests}
-                onCancel={() => setConfirmingRemove(false)}
-              />
-            )}
+            </PeopleListPage>
             <Modal visible={showManualInput && manualInputMode === 'guest'} animationType="fade" transparent onRequestClose={() => setShowManualInput(false)}>
               <View style={styles.manualOverlay}>
                 <View style={styles.manualCard}>
@@ -1874,15 +1831,11 @@ const styles = StyleSheet.create({
   },
   coadminInfo: { flex: 1 },
   addGuestBar: { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 12, borderBottomWidth: 0.5, borderBottomColor: '#222' },
-  searchWrapNoLine: { paddingHorizontal: 16, paddingVertical: 10 },
   coadminName: { fontSize: 14, fontWeight: '700', color: Colors.white },
   coadminPhone: { fontSize: 12, color: Colors.textMuted, marginTop: 2 },
   coadminBadge: { fontSize: 11, fontWeight: '700', color: Colors.accent, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 0.5, borderColor: Colors.accent, overflow: 'hidden' },
   removeBtn: { paddingHorizontal: 10, paddingVertical: 6, backgroundColor: 'rgba(229,57,53,0.1)', borderRadius: 6, borderWidth: 0.5, borderColor: 'rgba(229,57,53,0.4)' },
   removeBtnText: { fontSize: 12, fontWeight: '700', color: '#E53935' },
-  undoBtn: { paddingHorizontal: 10, paddingVertical: 6, backgroundColor: '#252525', borderRadius: 6, borderWidth: 0.5, borderColor: '#444' },
-  undoBtnText: { fontSize: 12, fontWeight: '700', color: '#BBB' },
-  markedRow: { opacity: 0.45 },
   addCoadminBtn: { flex: 0, marginTop: 4, borderColor: Colors.accent },
   divider: { height: 0.5, backgroundColor: '#222', marginVertical: 20 },
   bottomBtnRow: { flexDirection: 'row', gap: 10, marginBottom: 10 },

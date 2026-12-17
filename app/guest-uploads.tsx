@@ -55,6 +55,7 @@ import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { readPhotoOrder, inPhotoOrder, orderWords, type PhotoOrder } from '../lib/photoOrder';
 import { BackArrow } from '../components/NavIcons';
+import { useBackDuringDownload, stopDownloadNow } from '../lib/downloadBack';
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
@@ -196,6 +197,8 @@ export default function GuestUploadsScreen() {
   // Mirrors event.tsx, the master — change all three together.
   const zipAbortRef = useRef<AbortController | null>(null);
   const zipTaskRef = useRef<{ cancelAsync: () => Promise<void> } | null>(null);
+  // Android Back during a bulk download asks "Stop download?" (lib/downloadBack.ts, point 37).
+  useBackDuringDownload(downloadingBulk, isAlertVisible, showAlert, () => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef));
   // The "Missing from download" viewer (components/SkippedPhotosViewer.tsx), opened
   // by View after a ZIP — 2026-12-07, [universal-zip] (a), the user's "Yes".
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
@@ -1292,11 +1295,7 @@ export default function GuestUploadsScreen() {
                   ? (zipBytes ? 'Downloading ZIP' : 'Preparing ZIP')
                   : 'Downloading'}
               </Text>
-              <TouchableOpacity onPress={() => {
-                downloadCancelledRef.current = true;
-                zipAbortRef.current?.abort();
-                zipTaskRef.current?.cancelAsync().catch(() => {});
-              }}>
+              <TouchableOpacity onPress={() => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef)}>
                 <Text style={styles.uploadOverlayCancel}>Cancel</Text>
               </TouchableOpacity>
             </View>

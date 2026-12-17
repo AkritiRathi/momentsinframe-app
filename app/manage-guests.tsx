@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator,
+  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, BackHandler,
 } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { markGalleryChanged } from '../lib/galleryRefresh';
@@ -27,9 +27,9 @@ function matchesPersonSearch(query: string, phone: string, ...names: (string | n
 import { getUserProfile } from '../lib/storage';
 import { Colors } from '../constants/colors';
 import { useAlert } from '../lib/useAlert';
-import SearchBox from '../components/SearchBox';
 import { PersonLines } from '../components/PersonLines';
-import { sortPeople } from '../lib/personOrder';
+import { sortPeople, shownPersonName } from '../lib/personOrder';
+import PeopleListPage, { usePeopleMarks, MarkButton, markedRowStyle } from '../components/PeopleListPage';
 
 type Guest = {
   name: string;
@@ -58,7 +58,7 @@ export default function ManageGuestsScreen() {
     userMobile: string;
     eventName: string;
   }>();
-  const { showAlert, alertOverlay } = useAlert();
+  const { showAlert, alertOverlay, isAlertVisible } = useAlert();
 
   const [guests, setGuests] = useState<Guest[]>([]);
   const [totalPhotos, setTotalPhotos] = useState<number | null>(null);
@@ -70,7 +70,13 @@ export default function ManageGuestsScreen() {
   const [error, setError] = useState<string | null>(null);
   // ⭐ 2026-12-11 (the user: "Yes" — overnight report low item #18): EVERY row
   // still being blocked / unblocked keeps its spinner (was one row only).
-  const [togglingGuests, setTogglingGuests] = useState<Set<string>>(new Set());
+  // ⭐ BLOCK / UNBLOCK SEVERAL AT ONCE (2026-12-17, the user: "Yes to all" —
+  // project_manage_guests_multi_block.md): tapping Block / Unblock MARKS the row
+  // (the button becomes Undo); ONE kind at a time; run one after another.
+  // The page itself (header, search, mark button, bar, card, Discard, × / Back)
+  // is the shared components/PeopleListPage.tsx, also used by Allowed Guests.
+  const [markKind, setMarkKind] = useState<'block' | 'unblock' | null>(null);
+  const marks = usePeopleMarks(showAlert, markKind === 'unblock' ? 'unblocked' : 'blocked', () => router.back());
   // REMOVED badge (2026-11-06): shown only while the event is invite-only.
   const [eventClosed, setEventClosed] = useState(false);
   const [contactMap, setContactMap] = useState<Record<string, string>>({});
@@ -141,45 +147,48 @@ export default function ManageGuestsScreen() {
     }
   }
 
-  // ⭐ 2026-12-15 (overnight #19, the user: "Yes" — wording "Block User?" / "Name: … / Number: …" and
-  // "do this step for unblock also so it stays the same"): Block AND Unblock ask first.
-  // Name = the name in this phone's contacts if the number is saved, else the registered name
-  // (every account has one — required at sign-in and by the database); the number as a last resort.
-  function askToggleBlock(guest: { mobile: string; name?: string | null; is_blocked: boolean }) {
-    const name = contactMap[guest.mobile] || guest.name || guest.mobile;
-    const details = `Name: ${name}\nNumber: ${guest.mobile}\n\n`;
-    if (guest.is_blocked) {
-      showAlert('Unblock User?', details + "They'll be able to open this event and see its photos again.", [
-        { text: 'Unblock', onPress: () => { void handleToggleBlock(guest.mobile, true); } },
-        { text: 'Cancel', style: 'cancel' },
-      ]);
-    } else {
-      showAlert('Block User?', details + "They won't be able to open this event or see its photos. You can unblock them later.", [
-        { text: 'Block', style: 'destructive', onPress: () => { void handleToggleBlock(guest.mobile, false); } },
-        { text: 'Cancel', style: 'cancel' },
-      ]);
-    }
+  function toggleMark(guest: Guest) {
+    const kind: 'block' | 'unblock' = guest.is_blocked ? 'unblock' : 'block';
+    if (markKind && markKind !== kind) return; // one kind at a time (the other buttons are greyed)
+    const next = marks.toggle({ phone: guest.mobile, name: shownPersonName(guest.name, contactMap[guest.mobile], guest.mobile) });
+    setMarkKind(next.length === 0 ? null : kind);
   }
 
-  async function handleToggleBlock(mobile: string, currentlyBlocked: boolean) {
+  // Android Back: a pop-up on top handles it itself; otherwise the shared page decides.
+  useFocusEffect(useCallback(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (isAlertVisible) return true;
+      marks.back();
+      return true;
+    });
+    return () => sub.remove();
+  }, [isAlertVisible, marks])); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Run the marks one after another; read the list again after (point 38);
+  // anyone who could not be changed is named.
+  function runMarks() {
     const phone = params.userMobile || params.adminPhone;
-    if (!phone) return;
-    setTogglingGuests(prev => new Set(prev).add(mobile));
-    // 2026-12-05 (fix 1): always clear the spinner, show an error on failure,
-    // and flip the row only when the server confirms.
-    try {
-      const result = await setGuestBlockedByUser(params.slug, mobile, !currentlyBlocked, phone);
-      if (result.error) {
-        showAlert('Error', result.error);
-        return;
+    if (!phone || !markKind) return;
+    const block = markKind === 'block';
+    void marks.run(async list => {
+      const failed: string[] = [];
+      for (const m of list) {
+        try {
+          const result = await setGuestBlockedByUser(params.slug, m.phone, block, phone);
+          if (result.error) failed.push(m.name);
+        } catch {
+          failed.push(m.name);
+        }
       }
-      setGuests(prev => prev.map(g => g.mobile === mobile ? { ...g, is_blocked: !currentlyBlocked } : g));
       markGalleryChanged(params.slug); // the event screen behind reloads on return
-    } catch {
-      showAlert('Error', "Couldn't update. Please check your connection and try again.");
-    } finally {
-      setTogglingGuests(prev => { const next = new Set(prev); next.delete(mobile); return next; });
-    }
+      marks.clear();
+      setMarkKind(null);
+      void loadGuests(true);
+      if (failed.length > 0) {
+        showAlert(block ? 'Not all were blocked' : 'Not all were unblocked',
+          `${block ? "Couldn't block" : "Couldn't unblock"}: ${failed.join(', ')}. Please check your connection and try again.`);
+      }
+    });
   }
 
   // ⚠ A filtered COPY. `guests` keeps its real length, because the layout
@@ -218,18 +227,23 @@ export default function ManageGuestsScreen() {
       {/* Full-screen card, as it has always looked (the root layout became a
           Stack on 2026-11-01 — 'modal' would now make it a sliding sheet). */}
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={styles.header}>
-        <Text style={styles.title}>
-          Manage Guests{guestCount > 0 ? ` (${guestCount})` : ''}{totalPhotos != null ? ` · ${totalPhotos} ${totalPhotos === 1 ? 'photo' : 'photos'}` : ''}
-        </Text>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Text style={styles.close}>×</Text>
-        </TouchableOpacity>
-      </View>
-      <Text style={styles.desc}>Block a guest to remove their access to this event. They will not be able to rejoin. You can unblock them at any time.</Text>
-      {/* The app-wide SearchBox, keeping this screen's own look. */}
-      <SearchBox value={search} onChangeText={setSearch} wrapStyle={styles.searchWrap} inputStyle={styles.search} />
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <PeopleListPage
+        title={`Manage Guests${guestCount > 0 ? ` (${guestCount})` : ''}${totalPhotos != null ? ` · ${totalPhotos} ${totalPhotos === 1 ? 'photo' : 'photos'}` : ''}`}
+        description="Block a guest to remove their access to this event. They will not be able to rejoin. You can unblock them at any time."
+        search={search}
+        onSearch={setSearch}
+        searchWrapStyle={styles.searchWrap}
+        searchInputStyle={styles.search}
+        marks={marks}
+        actionVerb={markKind === 'unblock' ? 'Unblock' : 'Block'}
+        danger={markKind !== 'unblock'}
+        confirmSubtitle={markKind === 'unblock'
+          ? "They'll be able to open this event and see its photos again."
+          : "They won't be able to open this event or see its photos. You can unblock them later."}
+        busyLabel={markKind === 'unblock' ? 'Unblocking...' : 'Blocking...'}
+        onRun={runMarks}
+        bottomInset={insets.bottom}
+      >
         {loading ? (
           <ActivityIndicator color={Colors.accent} style={{ marginVertical: 20 }} />
         ) : error ? (
@@ -267,25 +281,23 @@ export default function ManageGuestsScreen() {
             return (
               <TouchableOpacity key={guest.mobile} style={[styles.row, guest.is_blocked && styles.blockedRow]} activeOpacity={0.7}
                 onPress={() => router.push({ pathname: '/guest-uploads', params: { slug: params.slug, adminPhone: params.userMobile || params.adminPhone || '', viewerRole: params.viewerRole, guestMobile: guest.mobile, guestName: guest.name || guest.mobile, guestRole: guest.role, guestContactName: contactMap[guest.mobile] ?? '', eventName: params.eventName ?? '' } })}>
-                <View style={styles.guestInfo}>
+                <View style={[styles.guestInfo, marks.isMarked(guest.mobile) && markedRowStyle]}>
                   <PersonLines name={appName} contactName={contactName} phone={guest.mobile} photoCount={guest.photo_count ?? 0} blocked={guest.is_blocked} removed={eventClosed && guest.is_removed === true} />
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   {guest.role === 'coadmin' && <Text style={styles.coadminBadge}>Admin</Text>}
-                  {guest.role !== 'organiser' && guest.mobile !== params.userMobile && (params.viewerRole === 'organiser' || guest.role === 'user') && (
-                    togglingGuests.has(guest.mobile) ? (
-                      <ActivityIndicator size="small" color={Colors.accent} />
-                    ) : (
-                      <TouchableOpacity
-                        style={[styles.blockBtn, guest.is_blocked && styles.unblockBtn]}
-                        onPress={(e) => { e.stopPropagation(); askToggleBlock(guest); }}
-                      >
-                        <Text style={[styles.blockBtnText, guest.is_blocked && styles.unblockBtnText]}>
-                          {guest.is_blocked ? 'Unblock' : 'Block'}
-                        </Text>
-                      </TouchableOpacity>
-                    )
-                  )}
+                  {guest.role !== 'organiser' && guest.mobile !== params.userMobile && (params.viewerRole === 'organiser' || guest.role === 'user') && (() => {
+                    const kind = guest.is_blocked ? 'unblock' : 'block';
+                    return (
+                      <MarkButton
+                        marked={marks.isMarked(guest.mobile)}
+                        label={guest.is_blocked ? 'Unblock' : 'Block'}
+                        tone={guest.is_blocked ? 'green' : 'red'}
+                        disabled={(markKind !== null && markKind !== kind) || marks.running}
+                        onPress={() => toggleMark(guest)}
+                      />
+                    );
+                  })()}
                 </View>
               </TouchableOpacity>
             );
@@ -293,20 +305,13 @@ export default function ManageGuestsScreen() {
           {unknownRow}
           </>
         )}
-      </ScrollView>
-      {/* 2026-12-05 (fix 1 completion): the screen used showAlert but never
-          rendered the box, so Block/Unblock errors were invisible. */}
+      </PeopleListPage>
       {alertOverlay}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 0.5, borderBottomColor: '#222' },
-  title: { fontSize: 18, fontWeight: '700', color: Colors.white },
-  close: { fontSize: 28, color: Colors.textMuted, paddingHorizontal: 4 },
-  desc: { fontSize: 13, color: Colors.textMuted, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, lineHeight: 19 },
-  scroll: { padding: 16, gap: 8 },
   searchWrap: { paddingHorizontal: 16, paddingTop: 8 },
   search: { backgroundColor: Colors.card, borderWidth: 0.5, borderColor: Colors.cardBorder, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: Colors.white },
   noMatch: { fontSize: 13, color: '#555', paddingHorizontal: 4 },
@@ -318,10 +323,6 @@ const styles = StyleSheet.create({
   blockedText: { color: Colors.textMuted },
   blockedBadge: { fontSize: 10, fontWeight: '800', color: '#E53935' },
   coadminBadge: { fontSize: 11, fontWeight: '700', color: Colors.accent, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 0.5, borderColor: Colors.accent, overflow: 'hidden' },
-  blockBtn: { paddingHorizontal: 10, paddingVertical: 6, backgroundColor: 'rgba(229,57,53,0.1)', borderRadius: 6, borderWidth: 0.5, borderColor: 'rgba(229,57,53,0.4)' },
-  blockBtnText: { fontSize: 12, fontWeight: '700', color: '#E53935' },
-  unblockBtn: { backgroundColor: 'rgba(100,220,100,0.08)', borderColor: 'rgba(100,220,100,0.3)' },
-  unblockBtnText: { color: '#4CAF50' },
   emptyText: { fontSize: 13, color: '#555', textAlign: 'center', marginTop: 32 },
   errorBox: { alignItems: 'center', paddingVertical: 24 },
   errorText: { fontSize: 13, color: '#E53935', textAlign: 'center', marginBottom: 12 },

@@ -83,6 +83,7 @@ import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove 
 import { tripLine, failWord } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import AppSwitch from '../components/AppSwitch';
 import AppIcon from '../components/AppIcons';
+import { useBackDuringDownload, stopDownloadNow } from '../lib/downloadBack';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 // The grid size: the ONE shared place since 2026-12-09 (lib/photoGrid.ts) — the same numbers this screen always used.
@@ -1284,6 +1285,15 @@ export default function EventScreen() {
     showAlert('Some photos were deleted', msg, [{ text: 'OK', onPress: open }]);
   }
 
+  // Reported Photos opened from My Settings: coming back re-opens My Settings
+  // (2026-12-17, point 39; the user: "Yes to all"). My Settings has to close while
+  // Reported Photos is open (a pop-up page would cover it), so it is noted here.
+  const reopenSettingsRef = useRef(false);
+  useFocusEffect(useCallback(() => {
+    if (!reopenSettingsRef.current) return;
+    reopenSettingsRef.current = false;
+    setMySettingsVisible(true);
+  }, []));
   function openReportedPhotos(photoId?: string | null) {
     tripLine({ kind: 'button', op: 'reported-photos', scr: 'event' }); // ⏱ TRIP LOG
     // 2026-12-04 (the user: "Yes to all"): Reported Photos is opened FIRST and the
@@ -1315,6 +1325,8 @@ export default function EventScreen() {
   const [hasUnread, setHasUnread] = useState(false);
 
   const [downloadingBulk, setDownloadingBulk] = useState(false);
+  // Android Back during a bulk download asks "Stop download?" (lib/downloadBack.ts, point 37).
+  useBackDuringDownload(downloadingBulk, isAlertVisible, showAlert, () => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef));
   const [downloadMode, setDownloadMode] = useState<'jpg' | 'zip'>('jpg');
   const [downloadProgress, setDownloadProgress] = useState({ current: 0, total: 0 });
   // ZIP only. null while the server is still building it — there is no
@@ -1524,6 +1536,9 @@ export default function EventScreen() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (backTopRef.current()) return true;
       if (isAlertVisible) return true;
+      // The "failed to upload" box is a panel, not a pop-up: Back closes it first
+      // (2026-12-17, point 36; it used to close the app).
+      if (failedViewerVisible) { setFailedViewerVisible(false); return true; }
       if (bgUploading) {
         showAlert(
           'Cancel upload?',
@@ -1543,7 +1558,7 @@ export default function EventScreen() {
       return true;
     });
     return () => sub.remove();
-  }, [selectMode, deleteMode, bgUploading, isAlertVisible]));
+  }, [selectMode, deleteMode, bgUploading, isAlertVisible, failedViewerVisible]));
 
   // Light role check for the moments a promotion/demotion is likely to be
   // noticed: the app returning to the foreground and the bell being opened
@@ -3933,11 +3948,7 @@ export default function EventScreen() {
               {/* ⛔ All three, in this order. The flag alone was the bug:
                   it is only read between parts, so during a part it did
                   nothing and on the last part nothing at all. */}
-              <TouchableOpacity onPress={() => {
-                downloadCancelledRef.current = true;
-                zipAbortRef.current?.abort();          // stop the server build
-                zipTaskRef.current?.cancelAsync().catch(() => {});  // stop the transfer
-              }}>
+              <TouchableOpacity onPress={() => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef)}>
                 <Text style={styles.uploadOverlayCancel}>Cancel</Text>
               </TouchableOpacity>
             </View>
@@ -4347,7 +4358,7 @@ export default function EventScreen() {
           </View>
 
           {/* ⭐ Reported Photos (2026-11-30): always here, for everyone. */}
-          <NavRow label="Reported Photos" onPress={() => openReportedPhotos()} />
+          <NavRow label="Reported Photos" onPress={() => { reopenSettingsRef.current = true; openReportedPhotos(); }} />
 
           {findMyPhotosEnabled && (
             <NavRow label="Find My Photos" onPress={async () => {

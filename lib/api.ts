@@ -73,11 +73,34 @@ async function handleUnauthorised(res: Response): Promise<void> {
  * `wrongPassword`, so a typing mistake forgets nothing.
  */
 async function readAnswer(res: Response, sentPassword?: unknown): Promise<any> {
-  const data = await res.json();
+  // ⭐ Point 47 (2026-12-18, the user: "Yes to all"): an answer that is not data
+  // (a server crash page, a gateway time-out page) is "no usable answer" — never
+  // read as a reason such as "The OTP you entered is incorrect". `noAnswer: true`
+  // lets Delete Event / Delete Account still say "Couldn't confirm…" (the delete
+  // may have happened). getWithStatus has its own catch (status 0) and is unchanged.
+  const text = await res.text();
+  let data: any;
+  try { data = JSON.parse(text); } catch { return { error: TRY_AGAIN_SOON, noAnswer: true }; }
   if (res.status === 403 && data?.wrongPassword === true && typeof sentPassword === 'string') {
     try { await forgetOrganiserPassword(sentPassword); } catch { /* it ends by itself after 72 hours (lib/auth.ts) */ }
   }
   return data;
+}
+
+/** A plain fetch with the shared quick limit, for screens outside this file (Privacy / Terms).
+ *  `external` = the screen's own stop (leaving the page, Try again). */
+export async function fetchTextWithLimit(url: string, init: RequestInit = {}, external?: AbortSignal, ms = QUICK_WAIT_MS): Promise<{ ok: boolean; text: string }> {
+  const { signal, clear, controller } = makeTimeout(ms);
+  const relay = () => controller.abort();
+  if (external) { if (external.aborted) controller.abort(); else external.addEventListener('abort', relay); }
+  try {
+    const res = await fetch(url, { ...init, signal });
+    const text = await res.text(); // the limit covers reading the text too
+    return { ok: res.ok, text };
+  } finally {
+    clear();
+    if (external) external.removeEventListener('abort', relay);
+  }
 }
 
 function makeTimeout(ms: number) {
@@ -96,7 +119,14 @@ function makeTimeout(ms: number) {
 // The Organiser actions wait 10 s (the user: "15 seconds is too long to wait");
 // the shared 15 s of post/get stays for everything else, uploads included.
 export const NO_CONNECTION = "Couldn't connect. Please check your connection and try again.";
-const ORGANISER_MS = 10000;
+export const TRY_AGAIN_SOON = 'Please try again in a moment.';
+// ⭐ THE ONE LIMIT FOR EVERY QUICK WAIT (2026-12-18, the user: "Yes to all"): opening a
+// screen, the bell, checks, sign-in, Organiser actions, Privacy / Terms. Big jobs keep
+// their own longer limits (upload save, many-photo Restore / Delete, the selfie search,
+// Find My Photos opening, Delete Event; Delete Account has none). The "Slow connection —
+// still trying…" line after 5 s is components/WaitLine.tsx.
+export const QUICK_WAIT_MS = 10000;
+const ORGANISER_MS = QUICK_WAIT_MS;
 // G2 #11 (2026-12-13, the user: "Yes"): true when a request got NO answer at
 // all (no signal, or our time limit ran out) — as opposed to the server
 // answering with a reason. Sign-in uses it so a lost connection is no longer
@@ -224,7 +254,7 @@ export async function organiserSetup(phone: string, name: string, password: stri
 }
 
 export async function organiserLogin(phone: string, password: string): Promise<{ success?: boolean; name?: string; error?: string }> {
-  return post('/api/native/organiser/login', { phone, password });
+  return post('/api/native/organiser/login', { phone, password }, QUICK_WAIT_MS); // point 45: the shared 10 s
 }
 
 export async function organiserChangePassword(phone: string, currentPassword: string, newPassword: string) {
@@ -403,11 +433,14 @@ export async function extendEvent(slug: string, organiserPhone: string, organise
 // finish deleting after the phone stops waiting, so it never says "failed".
 export const DELETE_EVENT_NO_ANSWER = "Couldn't confirm the delete. Please check your connection, then open My Events — if the event is gone, it was deleted.";
 export async function deleteEvent(slug: string, organiserPhone: string, organiserPassword: string) {
-  return orNoConnection(del(`/api/native/events/${slug}`, { organiserPhone, organiserPassword }, 20000), DELETE_EVENT_NO_ANSWER);
+  const result = await orNoConnection(del(`/api/native/events/${slug}`, { organiserPhone, organiserPassword }, 20000), DELETE_EVENT_NO_ANSWER);
+  // A crash page (no usable answer, point 47) is the same as no answer: the event MAY be gone.
+  if (result && typeof result === 'object' && 'noAnswer' in result && result.noAnswer) return { error: DELETE_EVENT_NO_ANSWER, noAnswer: true as const };
+  return result;
 }
 
 export async function joinEventUser(slug: string, name: string, mobile: string, deviceId: string) {
-  return post(`/api/native/events/${slug}/join-user`, { name, mobile, deviceId });
+  return post(`/api/native/events/${slug}/join-user`, { name, mobile, deviceId }, QUICK_WAIT_MS); // point 48
 }
 
 // G2 #7 (the user: "Yes"): at most 10 s — "Your events" waited forever on a
@@ -834,7 +867,7 @@ export async function setGuestBlockedByUser(slug: string, mobile: string, isBloc
 }
 
 export async function joinEvent(joinCode: string, phone?: string) {
-  return post('/api/native/events/join', { joinCode, phone });
+  return post('/api/native/events/join', { joinCode, phone }, QUICK_WAIT_MS); // point 48
 }
 
 export async function updateEventSettings(slug: string, organiserPhone: string, organiserPassword: string, settings: { allowGuestDelete?: boolean; isClosed?: boolean; closeMode?: 'keep' | 'fresh'; viewOnly?: boolean; findMyPhotosEnabled?: boolean; showAllPhotos?: boolean }) {
@@ -880,8 +913,8 @@ export async function findMyPhotos(slug: string, selfieBase64: string, adminPhon
     });
     const text = await res.text();
     try { return JSON.parse(text); } catch { return { error: 'Server returned an unexpected response. Please try again.' }; }
-  } catch {
-    return { error: external && external.aborted ? '__cancelled__' : 'Could not reach the server. Please check your connection and try again.' };
+  } catch (e) {
+    return { error: external && external.aborted ? '__cancelled__' : fmpNoAnswer(e) };
   } finally {
     clear();
     if (external) external.removeEventListener('abort', relay);
@@ -892,6 +925,13 @@ export async function findMyPhotos(slug: string, selfieBase64: string, adminPhon
 // the screen. needsSelfie: true → no kept face in this event yet (show the
 // Agree screen). Otherwise the saved results — with one search by the kept
 // face first on the server when new photos were scanned since the last look.
+// Point 49 (c) (2026-12-18, the user: "Yes to all"): our own time limit running out
+// means the server is slow — not that the phone has no connection.
+function fmpNoAnswer(e: unknown): string {
+  if ((e as { name?: string } | null)?.name === 'AbortError') return 'The server is taking too long. Please try again in a moment.';
+  return 'Could not reach the server. Please check your connection and try again.';
+}
+
 export async function findMyPhotosOpen(slug: string): Promise<{ needsSelfie?: boolean; photos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; otherPhotos?: { id: string; taken_at: string; uploaded_by_name?: string; download_name?: string | null; mine?: boolean }[]; preparing?: number; error?: string }> {
   // 2026-12-05 (fix 2): a 20 s timeout so opening Find My Photos can't hang.
   const { signal, clear } = makeTimeout(20000);
@@ -904,8 +944,8 @@ export async function findMyPhotosOpen(slug: string): Promise<{ needsSelfie?: bo
     });
     const text = await res.text();
     try { return JSON.parse(text); } catch { return { error: 'Server returned an unexpected response. Please try again.' }; }
-  } catch {
-    return { error: 'Could not reach the server. Please check your connection and try again.' };
+  } catch (e) {
+    return { error: fmpNoAnswer(e) };
   } finally {
     clear();
   }
@@ -915,17 +955,25 @@ export async function findMyPhotosOpen(slug: string): Promise<{ needsSelfie?: bo
 // Asked when the guest taps "View My Photos", before the camera opens.
 // ready: false + error = "getting ready" (many photos still being scanned).
 // Any failure answers ready: true — the search itself then decides.
-export async function findMyPhotosReady(slug: string): Promise<{ ready: boolean; error?: string }> {
+// Point 41 (2026-12-18): the shared 10 s; before, no time limit at all.
+// `noConnection` (2026-12-18, the user: "Yes to all"): the phone has no connection at all —
+// the Event screen says so instead of opening Find My Photos. A slow answer (our limit) still opens.
+export async function findMyPhotosReady(slug: string): Promise<{ ready: boolean; error?: string; noConnection?: boolean }> {
+  const { signal, clear } = makeTimeout(QUICK_WAIT_MS);
   try {
     const res = await fetch(`${API_BASE_URL}/api/native/events/${slug}/find-my-photos`, {
       method: 'POST',
       headers: await authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ checkOnly: true }),
+      signal,
     });
     const data = JSON.parse(await res.text());
     return data?.ready === false ? { ready: false, error: data.error } : { ready: true };
-  } catch {
+  } catch (e) {
+    if (isNoConnection(e) && (e as { name?: string } | null)?.name !== 'AbortError') return { ready: true, noConnection: true };
     return { ready: true };
+  } finally {
+    clear();
   }
 }
 
@@ -961,25 +1009,36 @@ export type ServerNotification = {
   read: boolean;
 };
 
-export async function fetchServerNotifications(slug: string): Promise<ServerNotification[]> {
+// Point 40 (2026-12-18, the user: "Yes to all"): the shared 10 s; null = could not
+// load (no answer, a refusal, not data) — the bell then KEEPS what it shows. [Was: no
+// time limit, and any failure answered [] — the list emptied to "No notifications yet."]
+export async function fetchServerNotifications(slug: string): Promise<ServerNotification[] | null> {
+  const { signal, clear } = makeTimeout(QUICK_WAIT_MS);
   try {
-    const res = await fetch(`${API_BASE_URL}/api/native/notifications?slug=${encodeURIComponent(slug)}`, { headers: await authHeaders() });
-    const data = await res.json();
-    return data.notifications ?? [];
+    const res = await fetch(`${API_BASE_URL}/api/native/notifications?slug=${encodeURIComponent(slug)}`, { headers: await authHeaders(), signal });
+    if (!res.ok) return null;
+    const data = JSON.parse(await res.text());
+    return Array.isArray(data?.notifications) ? data.notifications : null;
   } catch {
-    return [];
+    return null;
+  } finally {
+    clear();
   }
 }
 
 export async function markServerNotificationsRead(slug: string): Promise<void> {
+  const { signal, clear } = makeTimeout(QUICK_WAIT_MS);
   try {
     await fetch(`${API_BASE_URL}/api/native/notifications`, {
       method: 'PATCH',
       headers: await authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ event_slug: slug }),
+      signal,
     });
   } catch {
     // best-effort
+  } finally {
+    clear();
   }
 }
 

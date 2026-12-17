@@ -1,0 +1,50 @@
+// ⭐ THE ONE "WAITING" LOOK (2026-12-18, the user: "Yes to all" — the Weak connection
+// group): a spinner; after SLOW_AFTER_MS the grey line "Slow connection — still
+// trying…"; and, when the wait can be stopped, a Cancel. The 5 s and the words live
+// only here; the time limit itself is lib/api.ts QUICK_WAIT_MS.
+// WaitLine = inline (inside a panel or page). WaitCover = a full-screen cover drawn ON
+// the screen (a plain View, never a Modal: the app's pop-ups are a View overlay and must
+// stay visible above it, and a Modal cannot open while another one is closing).
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Colors } from '../constants/colors';
+
+export const SLOW_AFTER_MS = 5000;
+export const SLOW_TEXT = 'Slow connection — still trying…';
+
+export function WaitLine({ onCancel, label }: { onCancel?: () => void; label?: string }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(id);
+  }, []);
+  return (
+    <View style={styles.wrap}>
+      <ActivityIndicator color={Colors.accent} size="large" />
+      {label ? <Text style={styles.label}>{label}</Text> : null}
+      {slow ? <Text style={styles.slow}>{SLOW_TEXT}</Text> : null}
+      {onCancel ? (
+        <TouchableOpacity onPress={onCancel} style={styles.cancel} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <Text style={styles.cancelText}>Cancel</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
+
+export function WaitCover({ onCancel, label }: { onCancel?: () => void; label?: string }) {
+  return (
+    <View style={styles.cover}>
+      <WaitLine onCancel={onCancel} label={label} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { alignItems: 'center', justifyContent: 'center', paddingVertical: 16 },
+  label: { marginTop: 14, fontSize: 15, fontWeight: '600', color: Colors.white },
+  slow: { marginTop: 10, fontSize: 13, color: Colors.textMuted },
+  cancel: { marginTop: 18, borderWidth: 1.5, borderColor: '#333', borderRadius: 10, paddingVertical: 10, paddingHorizontal: 28 },
+  cancelText: { fontSize: 15, fontWeight: '700', color: '#999' },
+  cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.82)', alignItems: 'center', justifyContent: 'center', zIndex: 50 },
+});

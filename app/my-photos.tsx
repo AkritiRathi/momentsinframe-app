@@ -52,6 +52,7 @@ import GalleryCountLine from '../components/GalleryCountLine';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { readPhotoOrder, inPhotoOrder, orderWords, type PhotoOrder } from '../lib/photoOrder';
+import { WaitLine } from '../components/WaitLine';
 import { BackArrow } from '../components/NavIcons';
 import { useBackDuringDownload, stopDownloadNow } from '../lib/downloadBack';
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
@@ -131,6 +132,9 @@ export default function MyPhotosScreen() {
   // chunk loop; the controller aborts the chunk in flight at once.
   const cancelSearchRef = useRef(false);
   const searchAbortRef = useRef<AbortController | null>(null);
+  // Point 49 (d) (2026-12-18, the user: "Yes to all"): ← on the opening spinner leaves
+  // at once; a late answer then does nothing (no Agree pop-up, no second "back").
+  const leftOpeningRef = useRef(false);
   // ⭐ 2026-12-11 (the user: "Yes to both" — overnight report low item #11):
   // leaving the screen mid-search (Android Back, an iPhone swipe back) stops
   // the search exactly as Cancel does, so no more face checks are asked for.
@@ -801,6 +805,7 @@ export default function MyPhotosScreen() {
   useEffect(() => {
     async function init() {
       const res = await findMyPhotosOpen(slug);
+      if (leftOpeningRef.current) return;
       if (res.needsSelfie) {
         // The Agree screen is the app's standard pop-up card (the user,
         // 2026-11-10: "I do not like the Agree and cancel buttons. Fix it").
@@ -825,6 +830,7 @@ export default function MyPhotosScreen() {
       // photos event keeps the server's file-name order.
       { const order = await readPhotoOrder(); setSortOrder(order);
         if (!photographerOrder) { main = inPhotoOrder(main, order, p => p.taken_at); other = inPhotoOrder(other, order, p => p.taken_at); } }
+      if (leftOpeningRef.current) return;
       setPhotos(main);
       setOtherPhotos(other);
       setPreparing(typeof res.preparing === 'number' ? res.preparing : 0);
@@ -1249,7 +1255,15 @@ export default function MyPhotosScreen() {
   if (mode === 'loading') {
     return (
       <View style={styles.centeredScreen}>
-        <ActivityIndicator size="large" color={Colors.accent} />
+        {/* Point 49 (d): a way back while it opens (up to 20 s on a weak line). */}
+        <TouchableOpacity
+          style={{ position: 'absolute', top: insets.top + 12, left: 16, zIndex: 10 }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          onPress={() => { leftOpeningRef.current = true; router.back(); }}
+        >
+          <BackArrow style={styles.backText} />
+        </TouchableOpacity>
+        <WaitLine />
         {alertOverlay}
       </View>
     );

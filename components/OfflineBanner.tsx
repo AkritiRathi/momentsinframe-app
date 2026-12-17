@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, StatusBar, StyleSheet, Text } from 'react-native';
+import { Animated, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Network from 'expo-network';
 
 export default function OfflineBanner() {
   const [offline, setOffline] = useState(false);
-  const slideAnim = useRef(new Animated.Value(-40)).current;
+  // Point 42 (2026-12-18, the user: "Yes to all"): stays drawn while it slides OUT
+  // (it used to vanish at once), and never catches a tap (the ← under it works).
+  const [shown, setShown] = useState(false);
+  // ⭐ 2026-12-18 (the user: "Yes to all"): a small strip at the BOTTOM, above the
+  // iPhone's home bar / Android's buttons — at the top it covered every screen's ←
+  // and title. It slides up from below.
+  const slideAnim = useRef(new Animated.Value(40)).current;
   const insets = useSafeAreaInsets();
-  const topOffset = Platform.OS === 'ios' ? insets.top : (StatusBar.currentHeight ?? 0);
 
   useEffect(() => {
     async function checkConnection() {
@@ -25,20 +30,22 @@ export default function OfflineBanner() {
   }, []);
 
   useEffect(() => {
+    if (offline) setShown(true);
     Animated.timing(slideAnim, {
-      toValue: offline ? 0 : -40,
+      toValue: offline ? 0 : 40 + insets.bottom,
       duration: 250,
       useNativeDriver: true,
-    }).start();
+    }).start(({ finished }) => { if (finished && !offline) setShown(false); });
   }, [offline]);
 
-  if (!offline) return null;
+  if (!offline && !shown) return null;
 
   return (
     <Animated.View
+      pointerEvents="none"
       style={[
         styles.banner,
-        { top: topOffset, transform: [{ translateY: slideAnim }] },
+        { bottom: insets.bottom, transform: [{ translateY: slideAnim }] },
       ]}
     >
       <Text style={styles.text}>⚠ No internet connection</Text>

@@ -37,8 +37,9 @@ import {
   getEventPhotos, getPhotoUrls, getUploadUrl, processUpload, deletePhotos, reportUploadTiming,
   getPhotoDownloadUrl, describeSkippedPhotos, isPhotoGoneError, fetchServerNotifications, markServerNotificationsRead,
   deleteServerNotification, deleteAllServerNotifications, ServerNotification,
-  checkAdminStatus, findMyPhotos, findMyPhotosReady,
+  checkAdminStatus, findMyPhotos, findMyPhotosReady, TRY_AGAIN_SOON, NO_CONNECTION,
 } from '../lib/api';
+import { WaitLine, WaitCover } from '../components/WaitLine';
 import { chooseZip } from '../lib/zipChoice';
 import { eventEndText, indiaTimeText } from '../lib/eventEndDate';
 import { downloadZips } from '../lib/zipDownload';
@@ -54,6 +55,7 @@ import {
   pruneUploadNotifications, UploadNotification,
   saveLastEvent, clearLastEvent,
   getLastVisitedAt, saveLastVisitedAt,
+  saveEventHeaderMemo, getEventHeaderMemo
 } from '../lib/storage';
 import { getOrganiserPassword } from '../lib/auth';
 import { pickerEndOfToday } from '../lib/pickerLimits';
@@ -213,6 +215,7 @@ type ListItem =
   | { type: 'date_header'; date: string; photos: Photo[]; section: 'main' | 'other'; key: string }
   | { type: 'photo_row'; photos: Photo[]; section: 'main' | 'other'; startIndex: number; key: string }
   | { type: 'empty'; key: string }
+  | { type: 'loading'; key: string }
   | { type: 'delete_empty'; key: string; onlyReported?: boolean }
   | { type: 'my_uploads_empty'; key: string };
 
@@ -1121,6 +1124,21 @@ export default function EventScreen() {
   // 2026-12-15 (#96): a guest's own found photos (server, a number only) for the
   // header "<all> in Photo Gallery · <n> Your photos". null = not that case.
   const [myPhotoCount, setMyPhotoCount] = useState<number | null>(null);
+  // The header details remembered from the last visit (lib/storage.ts EventHeaderMemo), shown
+  // until the fresh list arrives, so the header never grows and slides (2026-12-18).
+  const [memoCounts, setMemoCounts] = useState<{ main: number; other: number } | null>(null);
+  const listArrivedRef = useRef(false);
+  useEffect(() => {
+    getEventHeaderMemo(slug).then(m => {
+      if (!m || listArrivedRef.current) return; // the fresh list is already here: it wins
+      setMemoCounts({ main: m.main, other: m.other });
+      setFindMyPhotosEnabled(m.fmp);
+      setPhotographersPhotos(m.pp);
+      setPhotoVisibility(m.vis);
+      setEventPhotoCount(m.evCount);
+      setMyPhotoCount(m.myCount);
+    });
+  }, [slug]);
   const [menuVisible, setMenuVisible] = useState(false);
   const menuBtnRef = useRef<any>(null);
   const [menuBtnLayout, setMenuBtnLayout] = useState<{ top: number; right: number } | null>(null);
@@ -1323,6 +1341,21 @@ export default function EventScreen() {
   const [notifications, setNotifications] = useState<UploadNotification[]>([]);
   const [serverNotifications, setServerNotifications] = useState<ServerNotification[]>([]);
   const [hasUnread, setHasUnread] = useState(false);
+  // Point 40 (2026-12-18, the user: "Yes to all"): the panel opens at once and loads
+  // inside; a failed load KEEPS what is shown (read from the ref — the app-return
+  // listener holds an old copy of the state) and says so above the list.
+  const serverNotificationsRef = useRef<ServerNotification[]>([]);
+  serverNotificationsRef.current = serverNotifications;
+  const [notifLoading, setNotifLoading] = useState(false);
+  // The photo list could not be loaded: the gallery says so instead of "No photos yet".
+  const [listFailed, setListFailed] = useState(false);
+  // How many photos are on screen (read inside loadPhotos): "Couldn't load" only when none were
+  // (independent review, 2026-12-18 — a later delete of the last photo must say "No photos yet").
+  const shownCountRef = useRef(0);
+  const [notifLoadFailed, setNotifLoadFailed] = useState(false);
+  // Point 41: the Find My Photos "is it ready" check — one at a time, with a cover and Cancel.
+  const [fmpChecking, setFmpChecking] = useState(false);
+  const fmpCheckRef = useRef(0); // the check's number; Cancel moves it on, so a late answer is ignored
 
   const [downloadingBulk, setDownloadingBulk] = useState(false);
   // Android Back during a bulk download asks "Stop download?" (lib/downloadBack.ts, point 37).
@@ -1412,18 +1445,71 @@ export default function EventScreen() {
   // item 5): direction locked once (dragAxis), 50 px sideways, zoom gating,
   // swipe-down 100 px / flick, blocked while busy, reset on every photo change.
 
-  async function refreshNotifications(mobile?: string | null) {
+  // Returns false when the server's notices could not be loaded (the old ones stay).
+  async function refreshNotifications(mobile?: string | null): Promise<boolean> {
     await pruneUploadNotifications(slug, expiresAt || null);
     const notifs = await getUploadNotifications(slug);
     setNotifications(notifs);
     const resolvedMobile = mobile ?? userMobile;
     if (resolvedMobile) {
       const serverNotifs = await fetchServerNotifications(slug);
+      if (serverNotifs === null) {
+        setNotifLoadFailed(true);
+        setHasUnread(notifs.some(n => !n.read) || serverNotificationsRef.current.some(n => !n.read));
+        return false;
+      }
+      setNotifLoadFailed(false);
       setServerNotifications(serverNotifs);
       setHasUnread(notifs.some(n => !n.read) || serverNotifs.some(n => !n.read));
     } else {
       setHasUnread(notifs.some(n => !n.read));
     }
+    return true;
+  }
+
+  // The bell: open the panel first, then load (point 40). Notices are marked read
+  // only when the load worked.
+  async function openBell() {
+    const mobile = userMobileRef.current;
+    setNotificationsVisible(true);
+    setNotifLoading(true);
+    let loaded = false;
+    try { loaded = await refreshNotifications(mobile); } finally { setNotifLoading(false); }
+    reloadIfRoleChanged();
+    if (!loaded) return;
+    await markNotificationsRead(slug);
+    if (mobile) {
+      await markServerNotificationsRead(slug);
+      setServerNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    }
+    setHasUnread(false);
+  }
+
+  // Point 41: Find My Photos — is it ready? One check at a time; Cancel ignores a late answer.
+  async function openFindMyPhotos() {
+    if (fmpChecking) return;
+    const myCheck = ++fmpCheckRef.current;
+    setFmpChecking(true);
+    let readiness: { ready: boolean; error?: string; noConnection?: boolean };
+    try { readiness = await findMyPhotosReady(slug); }
+    finally { if (fmpCheckRef.current === myCheck) setFmpChecking(false); }
+    if (fmpCheckRef.current !== myCheck) return; // Cancel pressed meanwhile
+    // No connection at all: say so here, don't open a screen that cannot work (2026-12-18).
+    if (readiness.noConnection) { showAlert("Couldn't connect", NO_CONNECTION); return; }
+    if (!readiness.ready) {
+      showAlert('Find My Photos', readiness.error ?? 'Find My Photos is getting ready for this event. Please try again in a few minutes.');
+      return;
+    }
+    router.push({ pathname: '/my-photos', params: {
+      slug,
+      adminPhone: params.adminPhone ?? '',
+      userMobile: userMobile ?? '',
+      eventName: params.name ?? '',
+      totalPhotos: String([...photos, ...otherPhotos].length),
+      // Photographer's photos event (2026-11-11): results in the
+      // photographer's order, no date headings.
+      photographers: photographersPhotos ? '1' : '0',
+    }});
   }
 
   useEffect(() => {
@@ -1478,7 +1564,8 @@ export default function EventScreen() {
         saveTimer = setTimeout(async () => {
           await saveLastVisitedAt(slug, new Date().toISOString());
         }, 200);
-        getUserProfile().then(async p => {
+        // Point 49a: a failed storage read must not leave the spinner forever — go on with no profile.
+        getUserProfile().catch(() => null).then(async p => {
           const phone = p?.mobile ?? params.adminPhone ?? null;
           if (p) {
             setUserMobile(p.mobile);
@@ -1500,7 +1587,7 @@ export default function EventScreen() {
         });
       }
       const mobileAtCallTime = userMobileRef.current;
-      if (!refreshedNow) getEventPhotos(slug, params.adminPhone || undefined, mobileAtCallTime ?? undefined).then(data => {
+      if (!refreshedNow) getEventPhotos(slug, params.adminPhone || undefined, mobileAtCallTime ?? undefined).catch(() => null).then(data => {
         if (data?.event) {
           if (typeof data.event.view_only === 'boolean') setViewOnly(data.event.view_only);
           if (typeof data.event.allow_guest_delete === 'boolean') setAllowGuestDelete(data.event.allow_guest_delete);
@@ -1536,6 +1623,8 @@ export default function EventScreen() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (backTopRef.current()) return true;
       if (isAlertVisible) return true;
+      // Point 41: Back on the Find My Photos check = its Cancel.
+      if (fmpChecking) { fmpCheckRef.current++; setFmpChecking(false); return true; }
       // The "failed to upload" box is a panel, not a pop-up: Back closes it first
       // (2026-12-17, point 36; it used to close the app).
       if (failedViewerVisible) { setFailedViewerVisible(false); return true; }
@@ -1558,7 +1647,7 @@ export default function EventScreen() {
       return true;
     });
     return () => sub.remove();
-  }, [selectMode, deleteMode, bgUploading, isAlertVisible, failedViewerVisible]));
+  }, [selectMode, deleteMode, bgUploading, isAlertVisible, failedViewerVisible, fmpChecking]));
 
   // Light role check for the moments a promotion/demotion is likely to be
   // noticed: the app returning to the foreground and the bell being opened
@@ -1570,8 +1659,11 @@ export default function EventScreen() {
     const mobile = userMobileRef.current;
     if (!mobile || !loadedRoleRef.current) return;
     try {
-      const res = await checkAdminStatus(slug, mobile);
-      const role = res?.isAdmin ? res.role : 'user';
+      const res = await checkAdminStatus(slug, mobile) as { isAdmin?: boolean; role?: string; error?: string } | undefined;
+      // An answer carrying an error (the server's "try again", a crash page) is "could
+      // not check" — never "you are a guest now" (2026-12-18, the independent review).
+      if (!res || res.error) return;
+      const role = res.isAdmin ? res.role : 'user';
       if (role && role !== loadedRoleRef.current) loadPhotos(true);
     } catch { /* offline — the next refresh will catch it */ }
   }
@@ -1580,6 +1672,9 @@ export default function EventScreen() {
   // photos already shown stay and NO error pop-up appears.
   async function loadPhotos(skipSave = false, quiet = false) {
     setLoading(true);
+    // The header stays on screen now (2026-12-18), so go back to the top here — not during
+    // a pull down (already at the top; on iPhone it would hide the pull spinner).
+    if (scrollOffsetRef.current > 0) { try { flatListRef.current?.scrollToOffset({ offset: 0, animated: false }); } catch { /* not drawn yet */ } }
     // ⭐ Every reload starts the list again at the top (the loading circle
     // replaces it), so the scroll position drag-to-select reads must be 0 too
     // (2026-12-01 "Yes to all", as exitSelectMode does). Without it a drag
@@ -1610,7 +1705,15 @@ export default function EventScreen() {
       perfView.open('ev'); // ⏱ PERF
       const data = await getEventPhotos(slug, params.adminPhone || undefined, userMobileRef.current ?? undefined);
       perfView.listLoaded(); // ⏱ PERF
-      if (data.error) { reloadPendingRef.current = false; setLoading(false); showAlert('Error', data.error); return; }
+      // A crash page / no usable answer: the same as no connection — try once more,
+      // then the usual message (point 47 keeps today's retry for it).
+      if (data.noAnswer) throw new Error('no usable answer');
+      // Point 49 (b) (2026-12-18, the user: "Yes to all"): the quiet 3-minute refresh
+      // hides only the TEMPORARY "Please try again in a moment." — the photos stay;
+      // every other server message (a refusal) still shows. Normal reloads unchanged.
+      if (data.error && quiet && data.error === TRY_AGAIN_SOON) { reloadPendingRef.current = false; setListFailed(shownCountRef.current === 0); setLoading(false); return; }
+      if (data.error) { reloadPendingRef.current = false; setListFailed(shownCountRef.current === 0); setLoading(false); showAlert('Error', data.error); return; }
+      setListFailed(false);
       if (quiet) {
         clearMarks();
         if (!skipSave) await saveLastVisitedAt(slug, visitedAt);
@@ -1651,7 +1754,18 @@ export default function EventScreen() {
         setPhotoVisibility(typeof data.event.photo_visibility === 'string' ? data.event.photo_visibility : 'all');
         setEventPhotoCount(typeof data.event.photo_count === 'number' ? data.event.photo_count : null);
         setMyPhotoCount(typeof data.event.my_photo_count === 'number' ? data.event.my_photo_count : null);
+        // Remember the header details for the next opening (2026-12-18).
+        void saveEventHeaderMemo(slug, {
+          main: main.length, other: other.length,
+          fmp: data.event.find_my_photos_enabled === true,
+          pp: data.event.photographers_photos === true,
+          vis: typeof data.event.photo_visibility === 'string' ? data.event.photo_visibility : 'all',
+          evCount: typeof data.event.photo_count === 'number' ? data.event.photo_count : null,
+          myCount: typeof data.event.my_photo_count === 'number' ? data.event.my_photo_count : null,
+        });
       }
+      listArrivedRef.current = true;
+      setMemoCounts(null); // the real counts from now on
       setLoading(false);
       // Drop addresses made for an older version of a photo (replaced by a
       // better copy), then ask for the first screens straight away; the grid
@@ -1670,7 +1784,10 @@ export default function EventScreen() {
         // The simple refresh: no connection → the photos shown stay, no pop-up.
         // (A message from the server — removed, expired — still shows, above.)
         reloadPendingRef.current = false; // G2 #12: the list did not change
-        if (!quiet) showAlert('Error', 'Could not load photos. Check your connection.');
+        setListFailed(shownCountRef.current === 0);
+        // One message, not two (2026-12-18, the user: "Yes to all"): with no photos on screen
+        // the gallery itself says "Couldn't load photos" + Try again — no pop-up as well.
+        if (!quiet && shownCountRef.current > 0) showAlert('Error', 'Could not load photos. Check your connection.');
         setLoading(false);
       }
     }
@@ -3143,6 +3260,7 @@ export default function EventScreen() {
 
   const daysLeft = expiresAt ? daysUntil(expiresAt) : 999;
   const totalPhotos = photos.length + otherPhotos.length;
+  shownCountRef.current = totalPhotos;
   const isCoadmin = userRole === 'coadmin';
   const isEventExpired = expiresAt ? new Date(expiresAt) < new Date() : false;
   // Co-admins cannot upload after expiry — button stays, greyed out
@@ -3202,6 +3320,8 @@ export default function EventScreen() {
     if (selectMode || deleteMode) {
       items.push({ type: 'select_bar', key: 'select_bar' });
     }
+    // While the photos load, only the items above stay (2026-12-18, the user: "Yes to all").
+    const headerCount = items.length;
 
     // In delete mode, only show photos uploaded by the current user (admin sees all except co-admin can't delete organiser's photos)
     // My Uploads filter overrides role — when active, everyone only sees their own photos
@@ -3332,6 +3452,19 @@ export default function EventScreen() {
     // Fix A (2026-12-08): the drag lookup's copy of the list changes in the SAME render
     // as the list (as Guest Uploads / Find My Photos) — not a moment later in an effect,
     // when the old items would pair with the new row positions.
+    // ⭐ 2026-12-18 (the user: "it shows a spinner over the event screen until the photos
+    // starts loading - which is not ok" → "Yes to all"): while the photos load, the header,
+    // event details and buttons STAY; only the photo area shows the spinner. The list still
+    // starts again from the top after every reload (the 2026-12-01 rule; loadPhotos scrolls
+    // to the top and sets the drag position to 0). The ordered photo lists are kept as they
+    // are, so a photo open full screen is not affected (G2 #12).
+    if (loading) {
+      items.length = headerCount;
+      items.push({ type: 'loading', key: 'loading' });
+      const keptSticky = sticky.filter(i => i < headerCount);
+      listDataRef.current = items;
+      return { listData: items, stickyIndices: keptSticky, orderedMain, orderedOther: otherList };
+    }
     listDataRef.current = items;
     return { listData: items, stickyIndices: sticky, orderedMain, orderedOther: otherList };
   }, [photos, otherPhotos, selectMode, deleteMode, daysLeft, totalPhotos, loading, userMobile, isAdmin, sortOrder, groupByDate, myUploadsFilter, photographersPhotos, reportMarks, ownerPhone]); // ownerPhone: G2 #3
@@ -3475,9 +3608,11 @@ export default function EventScreen() {
         style={style}
         left={{
           label: 'Delete Photos',
-          disabled: bgUploading || !canDelete || totalPhotos === 0,
+          // While the photos load the buttons keep their look (no grey flash — the user, 2026-12-18);
+          // a tap then does nothing.
+          disabled: bgUploading || !canDelete || (totalPhotos === 0 && !loading),
           onPress: () => {
-            if (!bgUploading && canDelete && totalPhotos > 0) {
+            if (!bgUploading && canDelete && totalPhotos > 0 && !loading) {
               freshListAtTop(); // one step: a fresh list at the top (2026-12-09)
               setDeleteMode(true);
               setSelectMode(false);
@@ -3487,8 +3622,8 @@ export default function EventScreen() {
         right={{
           label: 'Download Photos',
           dim: bgUploading,
-          disabled: totalPhotos === 0,
-          onPress: () => { if (!bgUploading && totalPhotos > 0) { setSelectMode(true); setDeleteMode(false); } },
+          disabled: totalPhotos === 0 && !loading,
+          onPress: () => { if (!bgUploading && totalPhotos > 0 && !loading) { setSelectMode(true); setDeleteMode(false); } },
         }}
       />
     );
@@ -3548,7 +3683,10 @@ export default function EventScreen() {
   function renderItemContent(item: ListItem) {
     switch (item.type) {
       case 'event_header': {
-        const total = totalPhotos;
+        // Until the fresh list arrives, the remembered counts (2026-12-18).
+        const hdrMain = memoCounts ? memoCounts.main : photos.length;
+        const hdrOther = memoCounts ? memoCounts.other : otherPhotos.length;
+        const total = memoCounts ? hdrMain + hdrOther : totalPhotos;
         return (
           <View style={styles.eventHeader}>
             <View style={styles.eventHeaderTopRow}>
@@ -3574,18 +3712,7 @@ export default function EventScreen() {
                 {isAdmin && (
                   <Text style={styles.adminBadge}>{adminLabel}</Text>
                 )}
-                <TouchableOpacity style={styles.notifGearBtn} onPress={async () => {
-                  const mobile = userMobileRef.current;
-                  await refreshNotifications(mobile);
-                  reloadIfRoleChanged();
-                  await markNotificationsRead(slug);
-                  if (mobile) {
-                    await markServerNotificationsRead(slug);
-                    setServerNotifications(prev => prev.map(n => ({ ...n, read: true })));
-                  }
-                  setHasUnread(false);
-                  setNotificationsVisible(true);
-                }}>
+                <TouchableOpacity style={styles.notifGearBtn} onPress={() => { void openBell(); }}>
                   <AppIcon name="bell" style={styles.menuBtnText} />
                   {hasUnread && <View style={styles.notifDot} />}
                 </TouchableOpacity>
@@ -3624,9 +3751,9 @@ export default function EventScreen() {
                   {eventPhotoCount} in Photo Gallery{photoVisibility === 'mine' && myPhotoCount !== null ? ` · ${myPhotoCount} Your photos` : ''}
                 </Text>
               )}
-              {!ppHidden && photos.length > 0 && otherPhotos.length > 0 && (
+              {!ppHidden && hdrMain > 0 && hdrOther > 0 && (
                 <Text style={styles.eventMetaSub}>
-                  {photos.length} in Photo Gallery · {otherPhotos.length} in Other Photos
+                  {hdrMain} in Photo Gallery · {hdrOther} in Other Photos
                 </Text>
               )}
             </View>
@@ -3698,7 +3825,7 @@ export default function EventScreen() {
                 <Text style={styles.uploadBtnText}>Upload Photos</Text>
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity style={[styles.uploadBtn, (selectMode || deleteMode || myUploadsFilter) && { opacity: 0.5 }, uploadsClosed && { opacity: 0.4 }]} onPress={() => requestAppPermission('gallery', showUploadOptions, userMobile ?? params.adminPhone ?? null)} disabled={selectMode || deleteMode || myUploadsFilter || uploadsClosed}>
+              <TouchableOpacity style={[styles.uploadBtn, (selectMode || deleteMode || myUploadsFilter) && { opacity: 0.5 }, uploadsClosed && { opacity: 0.4 }]} onPress={() => { if (loading) return; /* not while the photos load (2026-12-18) — the button keeps its look */ requestAppPermission('gallery', showUploadOptions, userMobile ?? params.adminPhone ?? null); }} disabled={selectMode || deleteMode || myUploadsFilter || uploadsClosed}>
                 <Text style={styles.uploadBtnText}>Upload Photos</Text>
               </TouchableOpacity>
             )}
@@ -3817,7 +3944,23 @@ export default function EventScreen() {
           </View>
         );
 
+      case 'loading':
+        return <View style={styles.empty}><ActivityIndicator color={Colors.accent} /></View>;
+
       case 'empty':
+        // The list could not be loaded (2026-12-18, the user: "Yes to all"): never
+        // "No photos yet" — the event may have many photos.
+        if (listFailed) {
+          return (
+            <View style={styles.empty}>
+              <Text style={styles.emptyText}>Couldn't load photos.</Text>
+              <Text style={styles.emptySub}>Check your connection.</Text>
+              <TouchableOpacity onPress={() => loadPhotos(true)} style={{ marginTop: 14 }}>
+                <Text style={[styles.emptySub, { color: Colors.accent, fontWeight: '700' }]}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          );
+        }
         // ⭐ Complete event photos with NO photos at all (2026-11-11, the
         // user's "Yes"): the same line for everyone, from the server's count.
         if (photographersPhotos && eventPhotoCount === 0) {
@@ -3901,13 +4044,8 @@ export default function EventScreen() {
     return skippedIds.map(id => allPhotos.find(p => p.id === id)).filter(Boolean) as Photo[];
   }, [skippedIds, photos, otherPhotos]);
 
-  if (loading) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <ActivityIndicator style={{ marginTop: 100 }} color={Colors.accent} />
-      </SafeAreaView>
-    );
-  }
+  // [Was, until 2026-12-18: `if (loading)` → the whole screen replaced by a black page
+  // with a small spinner. Now the photo area alone shows it (the list builder above).]
 
   // The close button again, this time drawn ON the busy cover — the user's own
   // idea, and better than the three attempts before it. A child of the topmost
@@ -4320,6 +4458,8 @@ export default function EventScreen() {
       )}
 
       {!lightboxVisible && reviewOverlay}
+      {/* Point 41: the Find My Photos check — drawn on the screen (not a Modal), Cancel stops waiting. */}
+      {fmpChecking && <WaitCover onCancel={() => { fmpCheckRef.current++; setFmpChecking(false); }} />}
       {alertOverlay}
       {logoCover && <LogoScreen />}
 
@@ -4367,21 +4507,7 @@ export default function EventScreen() {
               setMySettingsVisible(false);
               // B9.5 (2026-11-04, the user's yes): while many photos are still
               // being scanned, say so here — the camera does not open.
-              const readiness = await findMyPhotosReady(slug);
-              if (!readiness.ready) {
-                showAlert('Find My Photos', readiness.error ?? 'Find My Photos is getting ready for this event. Please try again in a few minutes.');
-                return;
-              }
-              router.push({ pathname: '/my-photos', params: {
-                slug,
-                adminPhone: params.adminPhone ?? '',
-                userMobile: userMobile ?? '',
-                eventName: params.name ?? '',
-                totalPhotos: String([...photos, ...otherPhotos].length),
-                // Photographer's photos event (2026-11-11): results in the
-                // photographer's order, no date headings.
-                photographers: photographersPhotos ? '1' : '0',
-              }});
+              await openFindMyPhotos();
             }} />
           )}
         </View>
@@ -4570,7 +4696,12 @@ export default function EventScreen() {
             </TouchableOpacity>
           </View>
           <Text style={styles.notifKeepNote}>Notifications are deleted 48 hours after they arrive.</Text>
-          {notifications.length === 0 && serverNotifications.length === 0 ? (
+          {notifLoading ? <WaitLine /> : notifLoadFailed ? (
+            <TouchableOpacity onPress={() => { void openBell(); }}>
+              <Text style={styles.notifKeepNote}>Couldn't load new notifications. <Text style={{ color: Colors.accent }}>Try again</Text></Text>
+            </TouchableOpacity>
+          ) : null}
+          {notifLoading && notifications.length === 0 && serverNotifications.length === 0 ? null : notifications.length === 0 && serverNotifications.length === 0 ? (
             <View style={[styles.notifEmpty, { paddingBottom: insets.bottom + 16 }]}>
               <Text style={styles.notifEmptyTitle}>No notifications yet.</Text>
               <Text style={styles.notifEmptySub}>Upload results and event updates will appear here.</Text>

@@ -380,3 +380,16 @@ export async function mergeUploadNotification(
     await AsyncStorage.setItem(notifKey(slug), JSON.stringify(updated));
   } catch {}
 }
+
+// ⭐ 2026-12-18 (the user: "the event name and the all the lines under it are not loaded as
+// soon as the event screen opens - it then shown on the screen later and then the screen slides
+// down a little" → "Yes to all"): the Event screen's header details remembered per event, shown
+// at once on the next opening and updated in place when the fresh list arrives. On this phone
+// only; emptied with everything else at sign-out (AsyncStorage.clear).
+export type EventHeaderMemo = { main: number; other: number; fmp: boolean; pp: boolean; vis: string; evCount: number | null; myCount: number | null };
+export async function saveEventHeaderMemo(slug: string, m: EventHeaderMemo): Promise<void> {
+  try { await AsyncStorage.setItem(`event_header_${slug}`, JSON.stringify(m)); } catch { /* only a nicety */ }
+}
+export async function getEventHeaderMemo(slug: string): Promise<EventHeaderMemo | null> {
+  try { const raw = await AsyncStorage.getItem(`event_header_${slug}`); return raw ? JSON.parse(raw) as EventHeaderMemo : null; } catch { return null; }
+}

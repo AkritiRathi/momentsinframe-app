@@ -5,7 +5,7 @@ import {
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { saveUserProfile, getUserProfile, getSessionToken } from '../../lib/storage';
-import { registerUser, lookupUsers, sendOtp, verifyOtp, changeUserName, isNoConnection, codeSendProblem, NO_CONNECTION } from '../../lib/api';
+import { registerUser, lookupUsers, sendOtp, verifyOtp, changeUserName, isNoConnection, codeSendProblem, NO_CONNECTION, TRY_AGAIN_SOON } from '../../lib/api';
 import { NAME_MAX, lettersOnly, titleCase, sameName, splitName } from '../../lib/nameRules';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
@@ -167,6 +167,9 @@ export default function NameEntryScreen() {
       if (isNoConnection(err)) {
         // G2 #11: a lost connection is not a wrong code.
         showAlert("Couldn't connect", NO_CONNECTION);
+      } else if (msg === TRY_AGAIN_SOON) {
+        // Point 47: a crash page / the server's own "try again" is not a wrong code.
+        showAlert("Couldn't check the code", TRY_AGAIN_SOON);
       } else if (msg.toLowerCase().includes('expired')) {
         showAlert('Code expired', 'This OTP has expired. Tap Resend to get a new one.');
       } else {

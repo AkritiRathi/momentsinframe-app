@@ -1,12 +1,14 @@
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import * as Linking from 'expo-linking';
 import { Colors } from '../../constants/colors';
 import { PRIVACY_URL, TERMS_URL } from '../../constants/config';
 
 import { BackArrow } from '../../components/NavIcons';
+import { WaitLine } from '../../components/WaitLine';
+import { fetchTextWithLimit } from '../../lib/api';
 // ⭐ PRIVACY POLICY / TERMS OF USE INSIDE THE APP (2026-11-07, the user's
 // decision: "Can we make a page for each" — opened from Home and from the
 // sign-in consent line instead of the phone's browser).
@@ -71,22 +73,32 @@ export default function LegalScreen() {
   const { title, url } = DOCS[doc];
   const [blocks, setBlocks] = useState<Block[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [browserFailed, setBrowserFailed] = useState(false);
+  // Point 43 (2026-12-18, the user: "Yes to all"): the shared 10 s (it covers reading
+  // the text too); leaving the page or Try again stops the load before, so a late
+  // answer never lands on the new one.
+  const loadAbortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const mine = new AbortController();
+    loadAbortRef.current = mine;
     setFailed(false);
+    setBrowserFailed(false);
     setBlocks(null);
     try {
-      const res = await fetch(url, { headers: { 'Cache-Control': 'no-cache' } });
-      if (!res.ok) throw new Error(String(res.status));
-      const parsed = parseLegalHtml(await res.text());
+      const res = await fetchTextWithLimit(url, { headers: { 'Cache-Control': 'no-cache' } }, mine.signal);
+      if (mine.signal.aborted) return;
+      if (!res.ok) throw new Error('not ok');
+      const parsed = parseLegalHtml(res.text);
       if (parsed.length === 0) throw new Error('empty');
       setBlocks(parsed);
     } catch {
-      setFailed(true);
+      if (!mine.signal.aborted) setFailed(true);
     }
   }, [url]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); return () => { loadAbortRef.current?.abort(); }; }, [load]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -102,12 +114,13 @@ export default function LegalScreen() {
           <TouchableOpacity style={styles.retryBtn} onPress={load}>
             <Text style={styles.retryText}>Try again</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => Linking.openURL(url)} style={{ marginTop: 14 }}>
+          <TouchableOpacity onPress={() => { Linking.openURL(url).catch(() => setBrowserFailed(true)); }} style={{ marginTop: 14 }}>
             <Text style={styles.browserLink}>Open in browser</Text>
           </TouchableOpacity>
+          {browserFailed && <Text style={[styles.failText, { marginTop: 10 }]}>Couldn't open the browser.</Text>}
         </View>
       ) : !blocks ? (
-        <View style={styles.center}><ActivityIndicator color={Colors.accent} /></View>
+        <View style={styles.center}><WaitLine /></View>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll}>
           {blocks.map((b, i) =>

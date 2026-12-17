@@ -1,6 +1,6 @@
 import {
   View, Text, TouchableOpacity, StyleSheet, Modal,
-  ActivityIndicator, Dimensions, TextInput,
+  ActivityIndicator, Dimensions, TextInput, BackHandler,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -21,6 +21,8 @@ import { tripLine, pauseTripLog, resumeTripLog, clearTripLog } from '../../lib/t
 import { Image as ExpoImage } from 'expo-image';
 
 import { Chevron } from '../../components/NavIcons';
+import { WaitCover } from '../../components/WaitLine';
+import { QUICK_WAIT_MS, NO_CONNECTION } from '../../lib/api';
 import AppIcon from '../../components/AppIcons';
 // ⭐ 2026-12-12 ([thumb-cache-name], the user: "on logout and Delete account
 // only" → "Yes for all"): empty the app's photo store (small + full-screen
@@ -51,6 +53,15 @@ export default function HomeScreen() {
   const [deletePassword, setDeletePassword] = useState('');
   const [deletePasswordError, setDeletePasswordError] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
+  // Points 44 + 46 (2026-12-18, the user: "Yes to all"): a cover while the update
+  // downloads ("Updating…") and while the account is deleted ("Deleting your
+  // account…"). Neither can be stopped half-way, so no Cancel, and Android Back waits.
+  const [busyCover, setBusyCover] = useState<string | null>(null);
+  useEffect(() => {
+    if (!busyCover) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [busyCover]);
   const gearRef = useRef<TouchableOpacity>(null);
   // ⭐ LOGIN-ENDS STRIP (2026-10-30, the user: option D, "3", "Only on the
   // Welcome <name> screen/Home screen"): from 3 days before this device's
@@ -127,7 +138,11 @@ export default function HomeScreen() {
     }
     setCheckingUpdate(true);
     try {
-      const result = await Updates.checkForUpdateAsync();
+      // The check gets the shared 10 s (point 44); no answer → the message below.
+      const result = await Promise.race([
+        Updates.checkForUpdateAsync(),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), QUICK_WAIT_MS)),
+      ]);
       if (result.isAvailable) {
         showAlert(
           'Update available',
@@ -136,8 +151,16 @@ export default function HomeScreen() {
             {
               text: 'Update Now',
               onPress: async () => {
-                await Updates.fetchUpdateAsync();
-                await Updates.reloadAsync();
+                // Point 44: "Updating…" while it downloads; a failure is said, in the
+                // launch screen's own words (app/_layout.tsx).
+                setBusyCover('Updating…');
+                try {
+                  await Updates.fetchUpdateAsync();
+                  await Updates.reloadAsync();
+                } catch {
+                  setBusyCover(null);
+                  showAlert('Download failed', 'Download failed. Please check your connection and try again.');
+                }
               },
             },
             { text: 'Later', style: 'cancel' },
@@ -254,11 +277,21 @@ export default function HomeScreen() {
             let result: { success?: boolean; error?: string } | undefined;
             tripLine({ kind: 'button', op: 'delete-account' }); // ⏱ TRIP LOG
             pauseTripLog(); // ⏱ TRIP LOG: no send while the account is being deleted
+            // Point 46: a cover while it runs (no time limit — a delete is never cut off).
+            // No answer, or not a usable one: the server MAY have deleted it, so say
+            // "Couldn't confirm" — never "not deleted". [Was: "Something went wrong /
+            // Your account was not deleted. Please try again."]
+            setBusyCover('Deleting your account…');
             try {
               result = await deleteAccount(p.mobile);
             } catch {
-              resumeTripLog(); // ⏱ TRIP LOG: the account still exists
-              showAlert('Something went wrong', 'Your account was not deleted. Please try again.');
+              result = { error: '', noAnswer: true } as typeof result & { noAnswer: true };
+            } finally {
+              setBusyCover(null);
+            }
+            if ((result as { noAnswer?: boolean } | undefined)?.noAnswer) {
+              resumeTripLog(); // ⏱ TRIP LOG
+              showAlert("Couldn't confirm", "Couldn't confirm your account was deleted. Please check your connection and try again.");
               return;
             }
             if (!result?.success) {
@@ -285,8 +318,16 @@ export default function HomeScreen() {
     if (!profile) return;
     setDeletingAccount(true);
     setDeletePasswordError('');
-    const result = await organiserLogin(profile.mobile, deletePassword);
-    setDeletingAccount(false);
+    // Point 45: the shared 10 s (organiserLogin); no answer → say so, the spinner always stops.
+    let result: { success?: boolean; error?: string; noAnswer?: boolean };
+    try {
+      result = await organiserLogin(profile.mobile, deletePassword);
+    } catch {
+      result = { error: NO_CONNECTION, noAnswer: true };
+    } finally {
+      setDeletingAccount(false);
+    }
+    if (result.noAnswer) { setDeletePasswordError(result.error || NO_CONNECTION); return; }
     if (!result.success) {
       // 2026-12-04: only a wrong password says so; other refusals show the server's words.
       setDeletePasswordError(!result.error || result.error === 'Incorrect password.' ? 'Incorrect password. Please try again.' : result.error);
@@ -442,6 +483,7 @@ export default function HomeScreen() {
         </ExpandRow>
       </View>
 
+      {busyCover && <WaitCover label={busyCover} />}
       {alertOverlay}
     </SafeAreaView>
   );

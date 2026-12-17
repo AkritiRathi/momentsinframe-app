@@ -10,6 +10,7 @@ import AppIcon from './AppIcons';
 import {
   organiserSetup, organiserChangePassword, organiserResetPassword, sendOtp, verifyOtp,
   isNoConnection, codeSendProblem, NO_CONNECTION,
+  TRY_AGAIN_SOON,
 } from '../lib/api';
 
 // ⭐ ONE Organiser password pop-up (2026-12-10, the user: "they should be the
@@ -110,7 +111,8 @@ export default function OrganiserPasswordPopup({ start, mobile, fullName, onClos
       setPw('forgot-reset');
     } catch (err: any) {
       const msg: string = err?.message ?? '';
-      setPwError(isNoConnection(err) ? NO_CONNECTION : msg.toLowerCase().includes('expired')
+      // Point 47: a crash page / the server's "try again" is not a wrong code.
+      setPwError(isNoConnection(err) ? NO_CONNECTION : msg === TRY_AGAIN_SOON ? TRY_AGAIN_SOON : msg.toLowerCase().includes('expired')
         ? 'This OTP has expired. Tap Resend OTP to get a new one.'
         : 'The OTP you entered is incorrect. Please enter correct OTP.');
     } finally {

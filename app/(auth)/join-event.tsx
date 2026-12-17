@@ -1,13 +1,14 @@
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  ActivityIndicator, Modal, ScrollView, Platform,
+  ActivityIndicator, Modal, ScrollView, Platform, BackHandler,
 } from 'react-native';
 import { CameraView, Camera, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useState, useEffect } from 'react';
-import { joinEvent, joinEventUser, checkAdminStatus, listEvents, listMyEvents, checkEventExists } from '../../lib/api';
+import { useState, useEffect, useRef } from 'react';
+import { joinEvent, joinEventUser, checkAdminStatus, listEvents, listMyEvents, checkEventExists, QUICK_WAIT_MS } from '../../lib/api';
+import { SLOW_AFTER_MS, SLOW_TEXT } from '../../components/WaitLine';
 import {
   saveLastEventCode, getLastEventCode, getDeviceId, saveEventUserId, getUserProfile,
   saveJoinedEvent, saveJoinedEvents, getJoinedEvents, removeJoinedEvent,
@@ -39,6 +40,30 @@ export default function JoinEventScreen() {
   const [loading, setLoading] = useState(false);
   const [joinedEvents, setJoinedEvents] = useState<JoinedEventEntry[]>([]);
   const [rejoining, setRejoining] = useState<string | null>(null);
+  // Point 48 (2026-12-18, the user: "Yes to all"): joining by code and opening from
+  // "Your events" show a cover with "still trying…" and Cancel. Each run has a
+  // number; Cancel moves it on, so a late answer never opens the event or says anything.
+  // 2026-12-18 (the user's recordings → "Yes to all"): NO dark cover — the spinner sits in the
+  // Join Event button / the "Your events" row; only after 5 s a line "Slow connection — still
+  // trying… Cancel" appears under them.
+  const [opening, setOpening] = useState(false);
+  const [openingSlow, setOpeningSlow] = useState(false);
+  const openRunRef = useRef(0);
+  function cancelOpening() {
+    openRunRef.current++;
+    setOpening(false);
+    setLoading(false);
+    setRejoining(null);
+  }
+  // Android Back while the cover shows = its Cancel; leaving the screen also ends the run,
+  // so a late answer never pulls the person into the event (independent review, 2026-12-18).
+  useEffect(() => {
+    if (!opening) { setOpeningSlow(false); return; }
+    const slowId = setTimeout(() => setOpeningSlow(true), SLOW_AFTER_MS);
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { cancelOpening(); return true; });
+    return () => { clearTimeout(slowId); sub.remove(); };
+  }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { openRunRef.current++; }, []);
   const [eventsModalVisible, setEventsModalVisible] = useState(false);
   const [checkingEvents, setCheckingEvents] = useState(false);
   const [scannerVisible, setScannerVisible] = useState(false);
@@ -152,9 +177,13 @@ export default function JoinEventScreen() {
       return;
     }
     setLoading(true);
+    const myRun = ++openRunRef.current;
+    const gone = () => openRunRef.current !== myRun; // Cancel pressed
+    setOpening(true);
     try {
       const profile = await getUserProfile();
       const result = await joinEvent(joinCode, profile?.mobile);
+      if (gone()) return;
       if (result.error) {
         setCode('');
         await saveLastEventCode('');
@@ -174,14 +203,23 @@ export default function JoinEventScreen() {
       let isAdmin = false;
       let adminRole = '';
       if (profile?.mobile) {
-        const adminCheck = await checkAdminStatus(result.event.slug, profile.mobile);
-        isAdmin = adminCheck.isAdmin ?? false;
-        adminRole = adminCheck.role ?? '';
+        const adminCheck = await checkAdminStatus(result.event.slug, profile.mobile, QUICK_WAIT_MS) as { isAdmin?: boolean; role?: string; error?: string };
+        if (gone()) return;
+        if (adminCheck?.error) {
+          // Could not check: keep the role saved for this event, if any (a new join has none).
+          const saved = (await getJoinedEvents()).find(e => e.slug === result.event.slug);
+          adminRole = saved?.isOrganiser ? 'organiser' : saved?.role && saved.role !== 'user' ? saved.role : '';
+          isAdmin = adminRole !== '';
+        } else {
+          isAdmin = adminCheck.isAdmin ?? false;
+          adminRole = adminCheck.role ?? '';
+        }
       }
       if (profile) {
         try {
           const deviceId = await getDeviceId();
           const userResult = await joinEventUser(result.event.slug, `${profile.firstName} ${profile.lastName}`, profile.mobile, deviceId);
+          if (gone()) return;
           if (userResult.error) {
             // Blocked guests get a clear error; other failures are logged but don't block entry
             if (userResult.error.includes('removed from this event')) {
@@ -206,6 +244,7 @@ export default function JoinEventScreen() {
         ownerPhone: result.event.owner_phone ?? '',
         role: adminRole || 'user',
       });
+      if (gone()) return;
       router.replace({
         pathname: '/event',
         params: {
@@ -223,16 +262,20 @@ export default function JoinEventScreen() {
         },
       });
     } catch {
+      if (gone()) return;
       showAlert('Error', 'Something went wrong. Please check your connection and try again.');
       setCode('');
     } finally {
-      setLoading(false);
+      if (!gone()) { setLoading(false); setOpening(false); }
     }
   }
 
   async function handleRejoin(entry: JoinedEventEntry) {
     tripLine({ kind: 'button', op: 'open-your-event', scr: '(auth)/join-event' }); // ⏱ TRIP LOG
     setRejoining(entry.slug);
+    const myRun = ++openRunRef.current;
+    const gone = () => openRunRef.current !== myRun; // Cancel pressed
+    setOpening(true);
     // ⭐ 2026-11-07 (the user's "Yes for both"): opening an event from
     // "Your events" also makes it the LAST event, so the Event Code box
     // shows its code (and name) next time — same as joining by code.
@@ -242,9 +285,16 @@ export default function JoinEventScreen() {
       let isAdmin = entry.isOrganiser ?? false;
       let adminRole = isAdmin ? 'organiser' : '';
       if (!isAdmin && profile?.mobile) {
-        const adminCheck = await checkAdminStatus(entry.slug, profile.mobile);
-        isAdmin = adminCheck.isAdmin ?? false;
-        adminRole = adminCheck.role ?? '';
+        const adminCheck = await checkAdminStatus(entry.slug, profile.mobile, QUICK_WAIT_MS) as { isAdmin?: boolean; role?: string; error?: string };
+        if (gone()) return;
+        if (adminCheck?.error) {
+          // Could not check: keep the SAVED role (an Admin stays Admin), as the list does.
+          adminRole = entry.role && entry.role !== 'user' ? entry.role : '';
+          isAdmin = adminRole !== '';
+        } else {
+          isAdmin = adminCheck.isAdmin ?? false;
+          adminRole = adminCheck.role ?? '';
+        }
       }
 
       // Refresh event data from server to get latest ownerPhone
@@ -252,6 +302,7 @@ export default function JoinEventScreen() {
       if (entry.joinCode) {
         try {
           const fresh = await joinEvent(entry.joinCode, profile?.mobile);
+          if (gone()) return;
           if (!fresh.error && fresh.event) {
             ownerPhone = fresh.event.owner_phone ?? ownerPhone;
             await saveJoinedEvent({
@@ -264,6 +315,8 @@ export default function JoinEventScreen() {
               isOrganiser: entry.isOrganiser,
               ownerPhone,
               role: adminRole || 'user',
+              // Keep View only (fresh from the server); "Invited" is not carried on — the person has entered.
+              viewOnly: fresh.event.view_only ?? entry.viewOnly ?? false,
             });
           }
         } catch {}
@@ -281,6 +334,7 @@ export default function JoinEventScreen() {
         try {
           const deviceId = await getDeviceId();
           const userResult = await joinEventUser(entry.slug, `${profile.firstName} ${profile.lastName}`, profile.mobile, deviceId);
+          if (gone()) return;
           if (userResult.error?.includes('removed from this event')) {
             showAlert('Access removed', userResult.error);
             return;
@@ -288,6 +342,7 @@ export default function JoinEventScreen() {
           if (userResult.eventUserId) await saveEventUserId(userResult.eventUserId);
         } catch {}
       }
+      if (gone()) return;
       router.replace({
         pathname: '/event',
         params: {
@@ -305,9 +360,10 @@ export default function JoinEventScreen() {
         },
       });
     } catch {
+      if (gone()) return;
       showAlert('Error', 'Could not open event. Please try again.');
     } finally {
-      setRejoining(null);
+      if (!gone()) { setRejoining(null); setOpening(false); }
     }
   }
 
@@ -511,11 +567,21 @@ export default function JoinEventScreen() {
           disabled={checkingEvents || visibleEvents.length === 0}
         >
           <Text style={styles.currentEventText}>Your events ({visibleEvents.length})</Text>
-          {checkingEvents
-            ? <ActivityIndicator size="small" color={Colors.accent} />
-            : visibleEvents.length > 0 && <Chevron style={styles.eventArrow} />
-          }
+          {/* One fixed-size box for the › and the spinner, so the row never changes height
+              when the spinner shows (2026-12-18, the user: "it changes size - fix this"). */}
+          <View style={styles.eventArrowBox}>
+            {checkingEvents || rejoining
+              ? <ActivityIndicator size="small" color={Colors.accent} />
+              : visibleEvents.length > 0 && <Chevron style={styles.eventArrow} />
+            }
+          </View>
         </TouchableOpacity>
+        {opening && openingSlow && rejoining && (
+          <Text style={styles.refreshHint}>
+            {SLOW_TEXT}{'  '}
+            <Text style={styles.refreshRetry} onPress={cancelOpening}>Cancel</Text>
+          </Text>
+        )}
         {/* One line, "Try again" as the last words (the user, 2026-11-05:
             "Can we just say 'Couldn't check for new events' Try again?"). */}
         {refreshFailed && (
@@ -554,6 +620,13 @@ export default function JoinEventScreen() {
             : <Text style={styles.joinBtnText}>Join Event</Text>
           }
         </TouchableOpacity>
+        {/* Only on a slow line (after 5 s): say so, and a way to stop waiting. */}
+        {opening && openingSlow && loading && (
+          <Text style={[styles.refreshHint, { textAlign: 'center', marginTop: 10 }]}>
+            {SLOW_TEXT}{'  '}
+            <Text style={styles.refreshRetry} onPress={cancelOpening}>Cancel</Text>
+          </Text>
+        )}
 
         <View style={styles.divider} />
 
@@ -664,6 +737,7 @@ const styles = StyleSheet.create({
   eventNameExpired: { color: Colors.textMuted },
   eventExpiry: { fontSize: 12, color: Colors.textMuted },
   eventArrow: { fontSize: 22, color: Colors.accent, marginLeft: 8 },
+  eventArrowBox: { width: 28, height: 28, marginLeft: 8, alignItems: 'center', justifyContent: 'center' },
   organiserPrefix: { color: Colors.accent, fontWeight: '700' },
   expiredBadge: {
     backgroundColor: '#2a1a1a',

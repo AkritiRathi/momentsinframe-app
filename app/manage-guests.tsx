@@ -254,7 +254,8 @@ export default function ManageGuestsScreen() {
               );
             })}
             {unknownRow}
-            <Text style={[styles.emptyText, { marginTop: 12 }]}>No guests have joined this event yet.</Text>
+            {/* Not shown beside the Unknown User row (2026-12-17, B2 point 13): those people DID join. */}
+            {!unknownRow && <Text style={[styles.emptyText, { marginTop: 12 }]}>No guests have joined this event yet.</Text>}
           </>
         ) : shown.length === 0 && !unknownRow ? (
           <Text style={styles.noMatch}>No one matches that search.</Text>

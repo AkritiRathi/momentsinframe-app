@@ -358,7 +358,7 @@ export default function MyPhotosScreen() {
       // "grouped by date" would be untrue. Same wording the Event screen uses.
       // Shown name "Other Photos" since 2026-12-10 (was "Other Photos Gallery"; code keeps `other`).
       items.push({ type: 'section_header', label: 'Other Photos', count: otherPhotos.length,
-        sub: `(no date info — sorted by upload time · ${orderWords(sortOrder)})`, key: 'header_other' });
+        sub: `(no camera date — sorted by the date\non the phone · ${orderWords(sortOrder)})`, key: 'header_other' });
       const groups: { date: string; ids: string[] }[] = [];
       const mainCount = photos.length;
       for (const p of otherPhotos) {
@@ -675,7 +675,7 @@ export default function MyPhotosScreen() {
     tripLine({ kind: 'button', op: 'download-one', scr: 'my-photos' }); // ⏱ TRIP LOG
     const id = allIds[lightboxIndex];
     if (!id) return;
-    showAlert('Download photo', 'Save this photo to your Downloads folder?', [
+    showAlert('Download photo', Platform.OS === 'ios' ? 'Save this photo to your Photos?' : 'Save this photo to your Downloads folder?', [
       {
         text: 'Download', onPress: async () => {
           setActionLoading(true);
@@ -1090,8 +1090,8 @@ export default function MyPhotosScreen() {
         return;
       }
       const base = Platform.OS === 'ios'
-        ? `${saved} photo${saved !== 1 ? 's' : ''} saved to your Photos.`
-        : `${saved} photo${saved !== 1 ? 's' : ''} saved to Downloads.`;
+        ? `${saved} JPG${saved !== 1 ? 's' : ''} saved to your Photos.`
+        : `${saved} JPG${saved !== 1 ? 's' : ''} saved to Downloads/${folderName}.`;
       const { note, retryable: jpgRetry } = describeSkippedPhotos(goneIds, failedIds);
       if (jpgRetry.length > 0) {
         showAlert('Download complete', `${base} ${note}`, [

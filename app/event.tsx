@@ -325,7 +325,7 @@ function SectionHeader({ section, items, selectMode, deleteMode, selected, onGro
     ? groupByDate
       ? `(grouped by date · ${sortOrder === 'desc' ? 'newest first' : 'oldest first'})`
       : `(sorted by date taken · ${sortOrder === 'desc' ? 'newest first' : 'oldest first'})`
-    : `(no date info — sorted by upload time · ${sortOrder === 'desc' ? 'newest first' : 'oldest first'})`;
+    : `(no camera date — sorted by the date\non the phone · ${sortOrder === 'desc' ? 'newest first' : 'oldest first'})`;
 
   return (
     <View style={styles.sectionBlock}>
@@ -2134,13 +2134,17 @@ export default function EventScreen() {
       if (pickResult.canceled || !pickResult.assets?.length) return;
       assets = pickResult.assets;
       if (source === 'gallery' && assets.length === UPLOAD_BATCH_LIMIT) {
-        showAlert(`${UPLOAD_BATCH_LIMIT}-photo limit reached`, 'Upload these first, then upload more if needed.');
+        // The limit is said INSIDE "Start upload?" below (2026-12-17, the user:
+        // "Yes to all" — B2 point 14): the app shows one pop-up at a time, so a
+        // separate "limit reached" pop-up was replaced at once and never read.
       }
 
       const shouldUpload = await new Promise<boolean>(resolve =>
         showAlert(
           'Start upload?',
-          `Uploading ${assets.length} photo${assets.length !== 1 ? 's' : ''}. Keep the app open while uploading.`,
+          source === 'gallery' && assets.length === UPLOAD_BATCH_LIMIT
+            ? `Uploading ${assets.length} photos — the most you can pick at once. Upload these first, then upload more if needed. Keep the app open while uploading.`
+            : `Uploading ${assets.length} photo${assets.length !== 1 ? 's' : ''}. Keep the app open while uploading.`,
           [
             { text: 'Start Upload', onPress: () => resolve(true) },
             { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
@@ -2924,7 +2928,7 @@ export default function EventScreen() {
     // ⭐ One save step for every screen (lib/photoSave.ts, 2026-11-08) — the
     // iPhone / Android chain moved there unchanged. Name from the server.
     const photo = [...photos, ...otherPhotos].find(p => p.id === id);
-    showAlert('Download photo', 'Save this photo to your Downloads folder?', [
+    showAlert('Download photo', Platform.OS === 'ios' ? 'Save this photo to your Photos?' : 'Save this photo to your Downloads folder?', [
       {
         text: 'Download', onPress: async () => {
           setDownloadingPhoto(true);
@@ -3025,7 +3029,7 @@ export default function EventScreen() {
     }
     const parts: string[] = [];
     const folderName = folderPath?.split('/').pop() ?? params.name;
-    if (saved > 0) parts.push(Platform.OS === 'ios' ? `${saved} JPG${saved !== 1 ? 's' : ''} saved to your Photos` : `${saved} JPG${saved !== 1 ? 's' : ''} saved to Downloads/${folderName}`);
+    if (saved > 0) parts.push(Platform.OS === 'ios' ? `${saved} JPG${saved !== 1 ? 's' : ''} saved to your Photos.` : `${saved} JPG${saved !== 1 ? 's' : ''} saved to Downloads/${folderName}.`);
     // Same sentence the zip path uses, from the same helper.
     const { note } = describeSkippedPhotos(goneIds, failedIds);
     if (note) parts.push(note);
@@ -3037,7 +3041,8 @@ export default function EventScreen() {
       });
     }
     alertButtons.push({ text: 'OK' });
-    const completeMsg = parts.join(' · ');
+    // Same wording as Guest Uploads and Find My Photos (2026-12-17, B2 point 11).
+    const completeMsg = parts.join(' ');
     if (parts.length) {
       if (AppState.currentState !== 'active') {
         await showDownloadCompleteNotification(completeMsg);

@@ -493,7 +493,7 @@ export default function GuestUploadsScreen() {
     // wording the Event screen uses.
     // Shown name "Other Photos" since 2026-12-10 (was "Other Photos Gallery"; code keeps `other`).
     section(shownPhotos.filter(p => p.isOther), 'Other Photos',
-      `(no date info — sorted by upload time · ${orderWords(sortOrder)})`, 'other');
+      `(no camera date — sorted by the date\non the phone · ${orderWords(sortOrder)})`, 'other');
 
     listDataRef.current = items;
     return items;
@@ -935,7 +935,7 @@ export default function GuestUploadsScreen() {
     tripLine({ kind: 'button', op: 'download-one', scr: 'guest-uploads' }); // ⏱ TRIP LOG
     const photo = photos[lightboxIndex];
     if (!photo) return;
-    showAlert('Download photo', 'Save this photo to your Downloads folder?', [
+    showAlert('Download photo', Platform.OS === 'ios' ? 'Save this photo to your Photos?' : 'Save this photo to your Downloads folder?', [
       {
         text: 'Download', onPress: async () => {
           setDownloadingPhoto(true);
@@ -1114,7 +1114,7 @@ export default function GuestUploadsScreen() {
       }
       const base = Platform.OS === 'ios'
         ? `${saved} JPG${saved !== 1 ? 's' : ''} saved to your Photos.`
-        : `${saved} JPG${saved !== 1 ? 's' : ''} saved to Downloads.`;
+        : `${saved} JPG${saved !== 1 ? 's' : ''} saved to Downloads/${folderName}.`;
       const { note, retryable: jpgRetry } = describeSkippedPhotos(goneIds, failedIds);
       if (jpgRetry.length > 0) {
         showAlert('Download complete', `${base} ${note}`, [

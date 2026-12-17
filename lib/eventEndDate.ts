@@ -39,3 +39,11 @@ export function eventEndText(iso: string): string {
   const mm = String(t.getUTCMinutes()).padStart(2, '0');
   return `${eventEndDay(iso)}, ${h12}:${mm} ${h24 < 12 ? 'am' : 'pm'} IST`;
 }
+/** Any moment on India's clock, "16 Dec 2026, 6:52 pm IST" — the bell's
+ *  notices and upload entries (2026-12-17, B3 point 16, the user: "Yes to
+ *  all"): the same words on every phone, never the phone's own formatter.
+ *  Not for photo dates (protected item P4). */
+export function indiaTimeText(isoOrMs: string | number): string {
+  const ms = typeof isoOrMs === 'number' ? isoOrMs : new Date(isoOrMs).getTime();
+  return Number.isFinite(ms) ? eventEndText(new Date(ms).toISOString()) : '';
+}

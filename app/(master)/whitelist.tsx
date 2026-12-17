@@ -21,6 +21,9 @@ export default function WhitelistScreen() {
   const { showAlert, alertOverlay } = useAlert();
   const [entries, setEntries] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(true);
+  // The list could not be read (B3 point 18, 2026-12-17): say so on the page with
+  // Try again — never the empty-list line, which would say there are no numbers.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [organiserPhone, setOrganiserPhone] = useState('');
   const [organiserPassword, setOrganiserPassword] = useState('');
 
@@ -54,11 +57,12 @@ export default function WhitelistScreen() {
 
   async function loadList(phone: string, pw: string) {
     setLoading(true);
+    setLoadFailed(false);
     const result = await listWhitelist(phone, pw);
     if (result.phones) setEntries(result.phones);
     // G2 #15 (2026-12-13, the user: "Yes"): offline the spinner used to stay;
-    // now the list stops loading and says why.
-    else if (result.error) showAlert("Couldn't load the list", result.error);
+    // now the list stops loading and says why — on the page since 2026-12-17.
+    else setLoadFailed(true);
     setLoading(false);
   }
 
@@ -161,6 +165,13 @@ export default function WhitelistScreen() {
 
       {loading ? (
         <ActivityIndicator style={styles.loader} color={Colors.accent} />
+      ) : loadFailed ? (
+        <View style={styles.failBox}>
+          <Text style={styles.failText}>Couldn't load the list.</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={() => loadList(organiserPhone, organiserPassword)}>
+            <Text style={styles.retryText}>Try again</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <FlatList
           data={entries}
@@ -319,6 +330,10 @@ const styles = StyleSheet.create({
   removeBtn: { borderWidth: 1, borderColor: '#444', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 },
   removeBtnText: { fontSize: 13, color: '#E53935', fontWeight: '600' },
   emptyText: { fontSize: 14, color: Colors.textMuted, textAlign: 'center', marginTop: 60 },
+  failBox: { alignItems: 'center', marginTop: 60, gap: 14 },
+  failText: { fontSize: 15, color: Colors.textMuted },
+  retryBtn: { backgroundColor: Colors.accent, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 },
+  retryText: { fontSize: 14, fontWeight: '800', color: Colors.background },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center', padding: 32 },
   box: { backgroundColor: '#1C1C1C', borderRadius: 16, padding: 24, width: '100%', borderWidth: 0.5, borderColor: '#333' },
   boxTitle: { fontSize: 15, fontWeight: '700', color: Colors.white, marginBottom: 16 },

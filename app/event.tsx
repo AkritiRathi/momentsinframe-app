@@ -41,7 +41,7 @@ import {
   checkAdminStatus, findMyPhotos, findMyPhotosReady,
 } from '../lib/api';
 import { chooseZip } from '../lib/zipChoice';
-import { eventEndText } from '../lib/eventEndDate';
+import { eventEndText, indiaTimeText } from '../lib/eventEndDate';
 import { downloadZips } from '../lib/zipDownload';
 import { SkippedPhotosViewer } from '../components/SkippedPhotosViewer';
 import { usePhotoUrls, idsAroundRows } from '../lib/usePhotoUrls';
@@ -4598,7 +4598,7 @@ export default function EventScreen() {
                             <Text style={styles.skippedClose}>×</Text>
                           </TouchableOpacity>
                         </View>
-                        <Text style={{ color: '#888780', fontSize: 12, marginBottom: n.photo_id || isReportNotice(n.type) ? 10 : 0 }}>{new Date(n.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })} · {new Date(n.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST</Text>
+                        <Text style={{ color: '#888780', fontSize: 12, marginBottom: n.photo_id || isReportNotice(n.type) ? 10 : 0 }}>{indiaTimeText(n.created_at)}</Text>
                         {/* ⭐ Report notifications (2026-11-30): their own link, never
                             "View photos" (its viewer says "Higher quality version
                             saved"). Greyed when the ⚙️ menu is off too (S3). */}
@@ -4667,9 +4667,7 @@ export default function EventScreen() {
                   );
                 }
                 const item = row.item;
-                const d = new Date(item.timestamp);
-                const dateStr = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
-                const timeStr = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+                const whenText = indiaTimeText(item.timestamp); // B3 point 16 — the same words on every phone
                 const parts: string[] = [];
                 if (item.photosAdded > 0) parts.push(`${item.photosAdded} added`);
                 if (item.duplicatesSkipped > 0) parts.push(`${item.duplicatesSkipped} duplicate${item.duplicatesSkipped > 1 ? 's' : ''} skipped`);
@@ -4713,7 +4711,7 @@ export default function EventScreen() {
                     <View style={styles.notifCardHeader}>
                       <View style={{ flex: 1 }}>
                         {/* "IST" (G2 #32, 2026-12-13): India's clock, said so — read abroad too. */}
-                        <Text style={styles.notifCardDate}>{dateStr} · {timeStr} IST</Text>
+                        <Text style={styles.notifCardDate}>{whenText}</Text>
                         {(() => {
                           const total = (item.photosAdded ?? 0) + (item.duplicatesSkipped ?? 0) + (item.upgradesFound ?? 0) + (item.failedCount ?? 0) + (item.preSkipped ?? 0) + removedInEntry;
                           const label = item.source === 'by_date' ? 'Upload by date' : 'Manual upload';

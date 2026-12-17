@@ -167,7 +167,7 @@ export default function ReviewLoginScreen() {
       <SafeAreaView style={styles.container}>
         {header}
         <View style={styles.failBox}>
-          <Text style={styles.failText}>Couldn't load. Try again</Text>
+          <Text style={styles.failText}>Couldn't load.</Text>
           <TouchableOpacity style={styles.retryBtn} onPress={async () => { setLoading(true); await load(phone, password); setLoading(false); }}>
             <Text style={styles.retryText}>Try again</Text>
           </TouchableOpacity>
@@ -201,7 +201,7 @@ export default function ReviewLoginScreen() {
             />
           </View>
           {data?.switchMissing && (
-            <Text style={styles.note}>The block switch was missing, so the review number is blocked. Tap Unblock to put it back.</Text>
+            <Text style={styles.note}>The block switch was missing, so the review number is blocked. Turn the Blocked switch off to put it back.</Text>
           )}
           <View style={styles.divider} />
           <View style={styles.switchRow}>

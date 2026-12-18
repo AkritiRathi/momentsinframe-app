@@ -121,7 +121,7 @@ export default function LegalScreen() {
           {browserFailed && <Text style={[styles.failText, { marginTop: sz(10) }]}>Couldn't open the browser.</Text>}
         </View>
       ) : !blocks ? (
-        <View style={styles.center}><WaitLine /></View>
+        <View style={styles.center}><WaitLine onCancel={() => router.back()} /></View>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll}>
           {blocks.map((b, i) =>

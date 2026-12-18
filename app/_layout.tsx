@@ -5,6 +5,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import OfflineBanner from '../components/OfflineBanner';
 import { LogoBox } from '../components/LogoScreen';
+import { SLOW_AFTER_MS, SLOW_TEXT } from '../components/WaitLine';
+import { QUICK_WAIT_MS } from '../lib/api';
 import { Colors } from '../constants/colors';
 import * as SplashScreen from 'expo-splash-screen';
 import { getUserProfile } from '../lib/storage';
@@ -60,6 +62,7 @@ export default function RootLayout() {
   const [hasProfile, setHasProfile] = useState<boolean | null>(null);
   const [updateStage, setUpdateStage] = useState<UpdateStage>('checking');
   const [updating, setUpdating] = useState(false);
+  const [updateSlow, setUpdateSlow] = useState(false); // 5 s on the update check
 
   // On launch, check for update. Block the app until we know.
   useEffect(() => {
@@ -70,8 +73,13 @@ export default function RootLayout() {
         return;
       }
       const tripCheckT0 = Date.now(); // ⏱ TRIP LOG
+      // ⭐ NEVER WAITS FOR EVER (2026-12-19, the user: "Yes"; the trip log: 10.6 s on this logo). After 5 s the
+      // "Slow connection" line; after 10 s the app opens without the check — it looks again at the next opening.
+      const slowId = setTimeout(() => { setUpdateSlow(true); SplashScreen.hideAsync(); }, SLOW_AFTER_MS);
+      let limitId: ReturnType<typeof setTimeout> | undefined;
+      const limit = new Promise<never>((_, reject) => { limitId = setTimeout(() => reject(new Error('update check: no answer')), QUICK_WAIT_MS); });
       try {
-        const check = await Updates.checkForUpdateAsync();
+        const check = await Promise.race([Updates.checkForUpdateAsync(), limit]);
         tripLine({ kind: 'app-open', op: 'update-check', code: check.isAvailable ? 'available' : 'none', n: { ms: Date.now() - tripCheckT0, sinceStart: Date.now() - tripAppStart } }); // ⏱ TRIP LOG
         if (check.isAvailable) {
           setUpdateStage('available');
@@ -82,6 +90,9 @@ export default function RootLayout() {
         tripLine({ kind: 'app-open', op: 'update-check', code: 'failed', n: { ms: Date.now() - tripCheckT0, sinceStart: Date.now() - tripAppStart }, fail: true }); // ⏱ TRIP LOG
         // If check fails (e.g. no network), let the app proceed
         setUpdateStage('ready');
+      } finally {
+        clearTimeout(slowId);
+        clearTimeout(limitId);
       }
       SplashScreen.hideAsync();
     })();
@@ -176,6 +187,7 @@ export default function RootLayout() {
           {updateStage === 'checking' && (
             <ActivityIndicator color="#F5C842" style={styles.spinner} />
           )}
+          {updateStage === 'checking' && updateSlow && <Text style={styles.slow}>{SLOW_TEXT}</Text>}
 
           {updateStage === 'available' && (
             <View style={styles.updateBox}>
@@ -232,6 +244,7 @@ const styles = ScaledSheet.create({
   spinner: {
     marginTop: 8,
   },
+  slow: { position: 'absolute', left: 0, right: 0, bottom: 110, textAlign: 'center', fontSize: 13, color: '#888780' }, // in its own place: the logo never moves
   updateBox: {
     alignItems: 'center',
     gap: 12,

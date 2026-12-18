@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getOrganiserPassword, openOrganiserLoginExpired } from '../../lib/auth';
 import { getUserProfile } from '../../lib/storage';
 import { getReviewLogin, reviewLoginAction, deleteReviewEvent, type ReviewLoginData } from '../../lib/api';
+import { WaitLine } from '../../components/WaitLine';
 import { Colors } from '../../constants/colors';
 import { useAlert } from '../../lib/useAlert';
 
@@ -158,7 +159,7 @@ export default function ReviewLoginScreen() {
     return (
       <SafeAreaView style={styles.container}>
         {header}
-        <ActivityIndicator style={styles.loader} color={Colors.accent} />
+        <View style={styles.loader}><WaitLine small onCancel={() => router.back()} /></View>
         {alertOverlay}
       </SafeAreaView>
     );

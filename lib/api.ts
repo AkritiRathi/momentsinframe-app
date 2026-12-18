@@ -204,8 +204,8 @@ async function get(path: string, headers: Record<string, string> = {}, ms = 1500
 
 // Like `get`, but the caller also needs the status: "no access" (403 / 404) is
 // not the same as "could not be read". Never throws: status 0 = no answer.
-async function getWithStatus(path: string): Promise<{ status: number; data: any }> {
-  const { signal, clear } = makeTimeout(15000);
+async function getWithStatus(path: string, ms = 15000): Promise<{ status: number; data: any }> {
+  const { signal, clear } = makeTimeout(ms);
   try {
     const tripT0 = Date.now(); // ⏱ TRIP LOG
     let res: Response;
@@ -261,8 +261,8 @@ export async function organiserChangePassword(phone: string, currentPassword: st
   return post('/api/native/organiser/change-password', { phone, currentPassword, newPassword });
 }
 
-export async function organiserExists(phone: string): Promise<{ exists: boolean; error?: string }> {
-  return post('/api/native/organiser/exists', { phone });
+export async function organiserExists(phone: string, ms = 15000): Promise<{ exists: boolean; error?: string }> {
+  return post('/api/native/organiser/exists', { phone }, ms);
 }
 
 export async function organiserResetPassword(phone: string, newPassword: string) {
@@ -390,7 +390,7 @@ export type ReviewLoginData = {
   error?: string;
 };
 export async function getReviewLogin(phone: string, password: string): Promise<ReviewLoginData> {
-  return get('/api/native/review-login', { 'x-organiser-phone': phone, 'x-organiser-password': password });
+  return get('/api/native/review-login', { 'x-organiser-phone': phone, 'x-organiser-password': password }, QUICK_WAIT_MS);
 }
 export async function reviewLoginAction(phone: string, password: string, action: 'block' | 'unblock' | 'clear-signins'): Promise<{ success?: boolean; blocked?: boolean; error?: string }> {
   return post('/api/native/review-login', { callerPhone: phone, password, action });
@@ -403,7 +403,7 @@ export async function listEvents(organiserPhone: string, organiserPassword: stri
   return get('/api/native/events', {
     'x-organiser-phone': organiserPhone,
     'x-organiser-password': organiserPassword,
-  });
+  }, QUICK_WAIT_MS);
 }
 
 // Every event this number belongs to, in any role — organiser, co-admin or
@@ -464,8 +464,9 @@ export async function checkAdminStatus(slug: string, phone: string, ms = 15000):
 // left over from before login tokens (2026-09-19); the server takes the number from the login
 // token and reads no address values (events/[slug]/photos/route.ts). The two parameters stay,
 // unused, so the callers need no change.
-export async function getEventPhotos(slug: string, _adminPhone?: string, _userMobile?: string) {
-  return get(`/api/events/${slug}/photos`);
+// `ms`: a page that shows the waiting circle passes QUICK_WAIT_MS (2026-12-19, the user: "Yes"); quiet reads keep 15 s.
+export async function getEventPhotos(slug: string, _adminPhone?: string, _userMobile?: string, ms = 15000) {
+  return get(`/api/events/${slug}/photos`, {}, ms);
 }
 
 export async function getPhotoUrls(slug: string, ids: string[], adminPhone?: string) {
@@ -589,7 +590,7 @@ export type ReportedPhotosData =
 
 /** Reported Photos, for the person asking. Never throws. */
 export async function getReportedPhotos(slug: string): Promise<Answer<{ data: ReportedPhotosData }>> {
-  const { status, data } = await getWithStatus(`/api/native/events/${slug}/reports`);
+  const { status, data } = await getWithStatus(`/api/native/events/${slug}/reports`, QUICK_WAIT_MS);
   const usable = status === 200 && isRole(data?.role) && (data.role === 'organiser'
     ? Array.isArray(data.photos)
     : Array.isArray(data.reported) && Array.isArray(data.uploaded)
@@ -614,7 +615,7 @@ export type RecycleBinPhoto = {
   handedOverFromName?: string | null;
 };
 export async function getRecycleBin(slug: string): Promise<{ photos?: RecycleBinPhoto[]; canRestore?: boolean; error?: string }> {
-  return get(`/api/native/events/${slug}/recycle-bin`);
+  return get(`/api/native/events/${slug}/recycle-bin`, {}, QUICK_WAIT_MS);
 }
 export async function recycleBinRestore(slug: string, photoIds: string[]): Promise<{ restored?: string[]; alreadyInEvent?: string[]; error?: string }> {
   return post(`/api/native/events/${slug}/recycle-bin`, { action: 'restore', photoIds }, 60000);
@@ -840,8 +841,8 @@ export async function setGuestBlocked(slug: string, mobile: string, isBlocked: b
   }
 }
 
-export async function listJoinedGuestsForUser(slug: string, userPhone: string): Promise<{ guests?: { name: string; mobile: string; is_blocked: boolean; is_removed?: boolean; photo_count: number; role: 'organiser' | 'coadmin' | 'user' }[]; owner_phone?: string; is_closed?: boolean; total_photo_count?: number; deleted_accounts?: number | null; unknown_photo_count?: number | null; error?: string }> {
-  return get(`/api/native/events/${slug}/joined-guests`, { 'x-user-phone': userPhone });
+export async function listJoinedGuestsForUser(slug: string, userPhone: string, ms = 15000): Promise<{ guests?: { name: string; mobile: string; is_blocked: boolean; is_removed?: boolean; photo_count: number; role: 'organiser' | 'coadmin' | 'user' }[]; owner_phone?: string; is_closed?: boolean; total_photo_count?: number; deleted_accounts?: number | null; unknown_photo_count?: number | null; error?: string }> {
+  return get(`/api/native/events/${slug}/joined-guests`, { 'x-user-phone': userPhone }, ms);
 }
 
 export async function setGuestBlockedByUser(slug: string, mobile: string, isBlocked: boolean, userPhone: string): Promise<{ success?: boolean; error?: string }> {

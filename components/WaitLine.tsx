@@ -14,7 +14,10 @@ import { ScaledSheet } from '../constants/scale';
 export const SLOW_AFTER_MS = 5000;
 export const SLOW_TEXT = 'Slow connection — still trying…';
 
-export function WaitLine({ onCancel, label }: { onCancel?: () => void; label?: string }) {
+// ⭐ Every page that waits uses this one piece (2026-12-19, the user: "There was no 'cancel' anywhere" → "Yes"):
+// the circle at once; after 5 s the line AND Cancel under it. Cancel = back to the screen before, or the panel
+// closes. `small` = a page's own small circle (a pop-up cover keeps the large one).
+export function WaitLine({ onCancel, label, small }: { onCancel?: () => void; label?: string; small?: boolean }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const id = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
@@ -22,10 +25,10 @@ export function WaitLine({ onCancel, label }: { onCancel?: () => void; label?: s
   }, []);
   return (
     <View style={styles.wrap}>
-      <ActivityIndicator color={Colors.accent} size="large" />
+      <ActivityIndicator color={Colors.accent} size={small ? 'small' : 'large'} />
       {label ? <Text style={styles.label}>{label}</Text> : null}
       {slow ? <Text style={styles.slow}>{SLOW_TEXT}</Text> : null}
-      {onCancel ? (
+      {slow && onCancel ? (
         <TouchableOpacity onPress={onCancel} style={styles.cancel} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Text style={styles.cancelText}>Cancel</Text>
         </TouchableOpacity>

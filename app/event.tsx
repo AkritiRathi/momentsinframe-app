@@ -38,6 +38,7 @@ import {
   getPhotoDownloadUrl, describeSkippedPhotos, isPhotoGoneError, fetchServerNotifications, markServerNotificationsRead,
   deleteServerNotification, deleteAllServerNotifications, ServerNotification,
   checkAdminStatus, findMyPhotos, findMyPhotosReady, TRY_AGAIN_SOON, NO_CONNECTION,
+  QUICK_WAIT_MS,
 } from '../lib/api';
 import { WaitLine } from '../components/WaitLine';
 import { chooseZip } from '../lib/zipChoice';
@@ -92,6 +93,9 @@ import { PAGE_BUTTON, PAGE_BUTTON_TEXT, POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_B
 import { ScaledSheet, sz } from '../constants/scale';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
+// The failed-uploads box: three photos a row inside the overlay's edge (24 each side) and the card's own (20 each
+// side), with a gap of 4 (uploadOverlay, uploadOverlayCard, failedGridRow). Whole units, so three always fit.
+const FAILED_THUMB = Math.floor((SCREEN_WIDTH - 2 * sz(24) - 2 * sz(20) - 2 * sz(4)) / 3);
 // The grid size: the ONE shared place since 2026-12-09 (lib/photoGrid.ts) — the same numbers this screen always used.
 const GAP = GRID_GAP;
 const THUMB_SIZE = GRID_THUMB_SIZE;
@@ -1475,12 +1479,21 @@ export default function EventScreen() {
 
   // The bell: open the panel first, then load (point 40). Notices are marked read
   // only when the load worked.
+  // Closed while it still loads (×, Cancel, Android Back — closeBell): nothing is marked read (2026-12-19).
+  const bellRunRef = useRef(0);
+  function closeBell() {
+    bellRunRef.current++;
+    setNotifLoading(false);
+    setNotificationsVisible(false);
+  }
   async function openBell() {
+    const run = ++bellRunRef.current;
     const mobile = userMobileRef.current;
     setNotificationsVisible(true);
     setNotifLoading(true);
     let loaded = false;
-    try { loaded = await refreshNotifications(mobile); } finally { setNotifLoading(false); }
+    try { loaded = await refreshNotifications(mobile); } finally { if (run === bellRunRef.current) setNotifLoading(false); }
+    if (run !== bellRunRef.current) return;
     reloadIfRoleChanged();
     if (!loaded) return;
     await markNotificationsRead(slug);
@@ -1691,7 +1704,27 @@ export default function EventScreen() {
 
   // `quiet` (the simple refresh, 2026-12-02): if the list can't be read, the
   // photos already shown stay and NO error pop-up appears.
+  // ⭐ Cancel on the photo area's wait (2026-12-19, the user: "Yes"). A list already read before this reload (a
+  // pull down, after an upload; also an empty event) → it comes back and the late answer is ignored. Nothing
+  // read yet, or the list is from before a delete (it would show deleted photos again) → leaves the event, as ←.
+  const loadRunRef = useRef(0);
+  const cancelledUpToRef = useRef(0);
+  const listBeforeDeleteRef = useRef(false);
+  function cancelLoading() {
+    if (listArrivedRef.current && !listBeforeDeleteRef.current) {
+      cancelledUpToRef.current = loadRunRef.current;
+      reloadPendingRef.current = false;
+      setRefreshing(false);
+      setLoading(false);
+      return;
+    }
+    if (bgUploading) { askCancelUpload(); return; }
+    clearLastEvent();
+    router.canGoBack() ? router.back() : router.replace('/(auth)/home');
+  }
   async function loadPhotos(skipSave = false, quiet = false) {
+    const run = ++loadRunRef.current;
+    const cancelled = () => run <= cancelledUpToRef.current;
     setLoading(true);
     // The header stays on screen now (2026-12-18), so go back to the top here — not during
     // a pull down (already at the top; on iPhone it would hide the pull spinner).
@@ -1724,7 +1757,8 @@ export default function EventScreen() {
     if (!skipSave && !quiet) await saveLastVisitedAt(slug, visitedAt);
     async function attempt() {
       perfView.open('ev'); // ⏱ PERF
-      const data = await getEventPhotos(slug, params.adminPhone || undefined, userMobileRef.current ?? undefined);
+      const data = await getEventPhotos(slug, params.adminPhone || undefined, userMobileRef.current ?? undefined, QUICK_WAIT_MS);
+      if (cancelled()) return;
       perfView.listLoaded(); // ⏱ PERF
       // A crash page / no usable answer: the same as no connection — try once more,
       // then the usual message (point 47 keeps today's retry for it).
@@ -1786,6 +1820,7 @@ export default function EventScreen() {
         });
       }
       listArrivedRef.current = true;
+      listBeforeDeleteRef.current = false;
       setMemoCounts(null); // the real counts from now on
       setLoading(false);
       // Drop addresses made for an older version of a photo (replaced by a
@@ -1794,14 +1829,19 @@ export default function EventScreen() {
       syncUrls([...main, ...other]);
       requestUrls([...main, ...other].slice(0, 60).map(p => p.id));
     }
+    const startedAt = Date.now();
     try {
       await attempt();
     } catch (e) {
       console.warn('[loadPhotos] first attempt failed:', e);
+      if (cancelled()) return;
       try {
+        // The whole 10 s ran out: say so now, not after another 10 (2026-12-19). A quick failure is tried once more.
+        if (Date.now() - startedAt >= QUICK_WAIT_MS - 500) throw e;
         await attempt();
       } catch (e2) {
         console.warn('[loadPhotos] second attempt failed:', e2);
+        if (cancelled()) return;
         // The simple refresh: no connection → the photos shown stay, no pop-up.
         // (A message from the server — removed, expired — still shows, above.)
         reloadPendingRef.current = false; // G2 #12: the list did not change
@@ -3056,6 +3096,7 @@ export default function EventScreen() {
       setBusy: setDeletingBulk,
       onDeleted: async () => {
         exitSelectMode(true);
+        listBeforeDeleteRef.current = true; // until the fresh list arrives (cancelLoading)
         await loadPhotos();
       },
     });
@@ -3964,7 +4005,7 @@ export default function EventScreen() {
         );
 
       case 'loading':
-        return <View style={styles.empty}><ActivityIndicator color={Colors.accent} /></View>;
+        return <View style={styles.empty}><WaitLine small onCancel={cancelLoading} /></View>;
 
       case 'empty':
         // The list could not be loaded (2026-12-18, the user: "Yes to all"): never
@@ -4284,12 +4325,26 @@ export default function EventScreen() {
                 <Text style={styles.skippedClose}>×</Text>
               </TouchableOpacity>
             </View>
-            <View style={styles.failedGrid}>
-              {failedResults.map((r, idx) => (
-                <Image key={idx} source={{ uri: r.uri }} style={styles.failedThumb} resizeMode="cover" />
-              ))}
-            </View>
+            {/* The photos scroll; the title, × and the buttons always stay in view (2026-12-19, the user: "yes,
+                finish all three"). Before, about 10 failed photos pushed Retry out of the box. A list, so only
+                the photos on screen are loaded (Upload by date has no limit on how many can fail). */}
+            <FlatList
+              data={failedResults}
+              keyExtractor={(_, idx) => String(idx)}
+              numColumns={3}
+              style={styles.failedGrid}
+              columnWrapperStyle={styles.failedGridRow}
+              contentContainerStyle={styles.failedGridRow}
+              renderItem={({ item: r }) => <Image source={{ uri: r.uri }} style={styles.failedThumb} resizeMode="cover" />}
+            />
             <ButtonRow style={styles.failedActions}>
+              {/* The quiet button left, the main one right in gold, as everywhere (2026-12-19, the user). */}
+              <TouchableOpacity
+                style={styles.failedDismissBtn}
+                onPress={() => setFailedViewerVisible(false)}
+              >
+                <Text style={styles.failedDismissText}>Dismiss</Text>
+              </TouchableOpacity>
               <TouchableOpacity
                 style={styles.failedRetryBtn}
                 onPress={() => {
@@ -4299,12 +4354,6 @@ export default function EventScreen() {
                 }}
               >
                 <Text style={styles.failedRetryText}>Retry</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.failedDismissBtn}
-                onPress={() => setFailedViewerVisible(false)}
-              >
-                <Text style={styles.failedDismissText}>Dismiss</Text>
               </TouchableOpacity>
             </ButtonRow>
           </View>
@@ -4694,7 +4743,7 @@ export default function EventScreen() {
       )}
 
       {/* Notifications panel */}
-      <Modal visible={notificationsVisible} animationType="slide" onRequestClose={() => setNotificationsVisible(false)}>
+      <Modal visible={notificationsVisible} animationType="slide" onRequestClose={closeBell}>
         <GestureHandlerRootView style={{ flex: 1 }}>
         <View style={styles.container}>
           <View style={[styles.skippedHeader, { paddingTop: insets.top + 12 }]}>
@@ -4714,12 +4763,12 @@ export default function EventScreen() {
                 <Text style={styles.notifClearAll}>Clear all</Text>
               </TouchableOpacity>
             )}
-            <TouchableOpacity onPress={() => setNotificationsVisible(false)}>
+            <TouchableOpacity onPress={closeBell}>
               <Text style={styles.skippedClose}>×</Text>
             </TouchableOpacity>
           </View>
           <Text style={styles.notifKeepNote}>Notifications are deleted 48 hours after they arrive.</Text>
-          {notifLoading ? <WaitLine /> : notifLoadFailed ? (
+          {notifLoading ? <WaitLine onCancel={closeBell} /> : notifLoadFailed ? (
             <TouchableOpacity onPress={() => { void openBell(); }}>
               <Text style={styles.notifKeepNote}>Couldn't load new notifications. <Text style={{ color: Colors.accent }}>Try again</Text></Text>
             </TouchableOpacity>
@@ -5225,10 +5274,11 @@ const styles = ScaledSheet.create({
 
   // Failed viewer
   failedViewerCard: { maxHeight: '85%' },
-  failedGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginVertical: 12 },
-  failedThumb: { width: (SCREEN_WIDTH - 48 - 8) / 3, height: (SCREEN_WIDTH - 48 - 8) / 3, borderRadius: 6 },
+  failedGrid: { flexGrow: 0, flexShrink: 1, marginVertical: 12 },
+  failedGridRow: { gap: 4 },
+  failedThumb: { width: FAILED_THUMB, height: FAILED_THUMB, borderRadius: 6 },
   failedActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
-  failedRetryBtn: { flex: 1, backgroundColor: Colors.white, borderRadius: 10, paddingVertical: 12, alignItems: 'center', borderColor: Colors.white, ...POPUP_BUTTON },
+  failedRetryBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 10, paddingVertical: 12, alignItems: 'center', borderColor: Colors.accent, ...POPUP_BUTTON },
   failedRetryText: { fontSize: 14, fontWeight: '600', color: Colors.background, ...POPUP_BUTTON_TEXT },
   failedDismissBtn: { flex: 1, borderWidth: 0.5, borderColor: Colors.cardBorder, borderRadius: 10, paddingVertical: 12, alignItems: 'center', ...POPUP_BUTTON, ...QUIET_BUTTON },
   failedDismissText: { fontSize: 14, fontWeight: '500', color: Colors.textMuted, ...POPUP_BUTTON_TEXT },

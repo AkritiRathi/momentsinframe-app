@@ -17,6 +17,7 @@ import {
   decideReport, getReportedPhotos, withdrawReport,
   MyReport, MyReportedPhoto, OrganiserReport, ReportedPhotosData,
 } from '../lib/api';
+import { WaitLine } from '../components/WaitLine';
 import { oneNoteForAll, reportedByText, reportedPhotosIntro, REPORT_TEXT, STATUS_TEXT, STATUS_SHORT } from '../lib/reports';
 import { notePhotoRemoved } from '../lib/galleryRefresh';
 import { ScaledSheet } from '../constants/scale';
@@ -185,6 +186,8 @@ export default function ReportedPhotosScreen() {
     return answer.data;
   }, [slug]);
   useEffect(() => { void load(); }, [load]);
+
+  const goBack = () => (router.canGoBack() ? router.back() : router.replace('/(auth)/home')); // ← and the wait's Cancel
 
   const items = useMemo(() => (data ? itemsOf(data) : { reported: [], uploaded: [] }), [data]);
   const allItems = useMemo(() => [...items.reported, ...items.uploaded], [items]);
@@ -493,9 +496,9 @@ export default function ReportedPhotosScreen() {
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       <Stack.Screen options={{ headerShown: false }} />
-      {landing && !problem && <LogoScreen />}
+      {landing && !problem && <LogoScreen onCancel={data ? undefined : goBack} />}
       <View style={styles.header}>
-        <SettingsHeader title="Reported Photos" onBack={() => (router.canGoBack() ? router.back() : router.replace('/(auth)/home'))} />
+        <SettingsHeader title="Reported Photos" onBack={goBack} />
       </View>
 
       {data ? (
@@ -517,7 +520,7 @@ export default function ReportedPhotosScreen() {
           </TouchableOpacity>
         </View>
       ) : (
-        <View style={styles.centre}><ActivityIndicator color={Colors.accent} /></View>
+        <View style={styles.centre}><WaitLine small onCancel={goBack} /></View>
       )}
 
       <PhotoLightbox

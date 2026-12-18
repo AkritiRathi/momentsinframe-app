@@ -15,10 +15,31 @@ import { SLOW_AFTER_MS, SLOW_TEXT } from './WaitLine';
 // the iPhone's loading screen (assets/splash-screen.png), on both phones.
 // Shown while Reported Photos opens on one photo, so neither the screen before
 // nor the list flashes in between.
-export default function LogoScreen() {
+// `onCancel` (2026-12-19): still waiting after 5 s → the slow line and Cancel, as everywhere.
+export default function LogoScreen({ onCancel }: { onCancel?: () => void } = {}) {
   return (
     <View style={styles.cover}>
       <ExpoImage source={require('../assets/splash-screen.png')} style={StyleSheet.absoluteFill} contentFit="cover" />
+      {onCancel && <SlowBox onCancel={onCancel} />}
+    </View>
+  );
+}
+
+/** After 5 s: the slow line and Cancel, in their own place near the bottom (the logo never moves). */
+function SlowBox({ onCancel }: { onCancel: () => void }) {
+  const [slow, setSlow] = useState(false);
+  const insets = useSafeAreaInsets();
+  useEffect(() => {
+    const id = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(id);
+  }, []);
+  if (!slow) return null;
+  return (
+    <View style={[logoStyles.slowBox, { bottom: insets.bottom + 90 }]}>
+      <Text style={logoStyles.slow}>{SLOW_TEXT}</Text>
+      <TouchableOpacity onPress={onCancel} style={logoStyles.cancel}>
+        <Text style={logoStyles.cancelText}>Cancel</Text>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -46,23 +67,10 @@ export function LogoBox({ children }: { children?: ReactNode }) {
  * They sit in their own place near the bottom, so the logo never moves.
  */
 export function LogoWait({ onCancel }: { onCancel: () => void }) {
-  const [slow, setSlow] = useState(false);
-  const insets = useSafeAreaInsets();
-  useEffect(() => {
-    const id = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
-    return () => clearTimeout(id);
-  }, []);
   return (
     <View style={logoStyles.wait}>
       <LogoBox><ActivityIndicator color={Colors.accent} style={logoStyles.spinner} /></LogoBox>
-      {slow && (
-        <View style={[logoStyles.slowBox, { bottom: insets.bottom + 90 }]}>
-          <Text style={logoStyles.slow}>{SLOW_TEXT}</Text>
-          <TouchableOpacity onPress={onCancel} style={logoStyles.cancel}>
-            <Text style={logoStyles.cancelText}>Cancel</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+      <SlowBox onCancel={onCancel} />
     </View>
   );
 }

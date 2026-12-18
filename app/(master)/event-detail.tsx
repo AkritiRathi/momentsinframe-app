@@ -12,7 +12,8 @@ import { phoneDateString, pickerFarFuture } from '../../lib/pickerLimits';
 import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
 import { showPermissionDeniedAlert, shouldShowDeniedAlert } from '../../lib/priming';
 import { useAppPermission } from '../../lib/permissions';
-import { joinEvent, organiserLogin, extendEvent, deleteEvent, listCoadmins, addCoadmin, removeCoadmin, updateEventSettings, listAllowedGuests, addAllowedGuests, removeAllowedGuests, listJoinedGuestsForUser, setGuestBlocked, getFindMyPhotosStatus, getReportedCount, FindMyPhotosStatus } from '../../lib/api';
+import { joinEvent, QUICK_WAIT_MS, organiserLogin, extendEvent, deleteEvent, listCoadmins, addCoadmin, removeCoadmin, updateEventSettings, listAllowedGuests, addAllowedGuests, removeAllowedGuests, listJoinedGuestsForUser, setGuestBlocked, getFindMyPhotosStatus, getReportedCount, FindMyPhotosStatus } from '../../lib/api';
+import { WaitLine } from '../../components/WaitLine';
 import { Colors } from '../../constants/colors';
 import { eventEndText } from '../../lib/eventEndDate';
 import { Typography } from '../../constants/typography';
@@ -166,6 +167,8 @@ export default function EventDetailScreen() {
   // badges) and Allowed Guests. Manage Guests itself is app/manage-guests.tsx.
   const [joinedGuests, setJoinedGuests] = useState<JoinedGuest[]>([]);
   const [joinedGuestsLoading, setJoinedGuestsLoading] = useState(false);
+  const [joinedGuestsFailed, setJoinedGuestsFailed] = useState(false); // Add Admin: the list could not be read (2026-12-19)
+  const joinedRunRef = useRef(0); // only the newest read switches the circle off
   const [guestContactMap, setGuestContactMap] = useState<Record<string, string>>({});
 
   type PickerContact = { name: string; phones: string[] };
@@ -250,7 +253,7 @@ export default function EventDetailScreen() {
       const [allowedResult, joinedResult] = await Promise.all([
         listAllowedGuests(params.slug, params.organiserPhone, pw),
         // A failed read of the guest list only leaves the names / counts out.
-        listJoinedGuestsForUser(params.slug, params.organiserPhone).catch(() => ({} as Awaited<ReturnType<typeof listJoinedGuestsForUser>>)),
+        listJoinedGuestsForUser(params.slug, params.organiserPhone, QUICK_WAIT_MS).catch(() => ({} as Awaited<ReturnType<typeof listJoinedGuestsForUser>>)),
       ]);
       if (!allowedResult.guests) setAllowedGuestsFailed(true);
       if (joinedResult.guests) {
@@ -302,9 +305,12 @@ export default function EventDetailScreen() {
     const pw = await getOrganiserPassword();
     if (!pw) { openOrganiserLoginExpired(router); return; }
     if (!params.organiserPhone) return;
+    const run = ++joinedRunRef.current;
     setJoinedGuestsLoading(true);
+    setJoinedGuestsFailed(false);
+    let ok = false;
     try {
-      const result = await listJoinedGuestsForUser(params.slug, params.organiserPhone);
+      const result = await listJoinedGuestsForUser(params.slug, params.organiserPhone, QUICK_WAIT_MS);
       if (result.guests) {
         // Pin organiser to top of the list, even if they haven't joined
         const organiserPhone = params.organiserPhone!;
@@ -315,6 +321,7 @@ export default function EventDetailScreen() {
         const organiserFromApi = result.guests.find(g => g.mobile === organiserPhone);
         const organiserEntry: JoinedGuest = { name: organiserName, mobile: organiserPhone, is_blocked: false, photo_count: organiserFromApi?.photo_count ?? 0, role: 'organiser' };
         setJoinedGuests([organiserEntry, ...others]);
+        ok = true;
         // Look up each mobile in the organiser's contacts
         try {
           const { status } = await Contacts.getPermissionsAsync();
@@ -336,7 +343,10 @@ export default function EventDetailScreen() {
       // never showed it.
     } catch {
     } finally {
-      setJoinedGuestsLoading(false);
+      if (run === joinedRunRef.current) {
+        setJoinedGuestsFailed(!ok);
+        setJoinedGuestsLoading(false);
+      }
     }
   }, [params.slug, params.organiserPhone]);
 
@@ -1358,7 +1368,7 @@ export default function EventDetailScreen() {
           <SearchBox value={coadminListSearch} onChangeText={setCoadminListSearch} />
           <ScrollView contentContainerStyle={styles.panelScroll}>
             {coadminsLoading ? (
-              <ActivityIndicator color={Colors.accent} style={{ marginVertical: sz(20) }} />
+              <WaitLine small onCancel={() => setShowCoadminPanel(false)} />
             ) : coadminsFailed && coadmins.length === 0 ? (
               <TouchableOpacity onPress={() => { void loadCoadmins(); }}>
                 <Text style={styles.emptyText}>Couldn't load. Please check your connection. <Text style={{ color: Colors.accent }}>Try again</Text></Text>
@@ -1453,7 +1463,7 @@ export default function EventDetailScreen() {
               <SearchBox value={coadminSearch} onChangeText={setCoadminSearch} />
               <ScrollView contentContainerStyle={styles.panelScroll}>
                 {joinedGuestsLoading ? (
-                  <ActivityIndicator color={Colors.accent} style={{ marginTop: sz(24) }} />
+                  <WaitLine small onCancel={() => setShowCoadminPicker(false)} />
                 ) : (() => {
                   // ⛔ EVERYONE WHO JOINED IS LISTED, MINUS THE ORGANISER.
                   // Status is SHOWN with a badge, never filtered out — see the
@@ -1488,6 +1498,13 @@ export default function EventDetailScreen() {
                   // ⭐ Now unambiguous: nothing is filtered, so an empty list
                   // can ONLY mean nobody has joined. This sentence was false
                   // twice before (see above).
+                  if (eligible.length === 0 && joinedGuestsFailed) {
+                    return (
+                      <TouchableOpacity onPress={() => { void loadJoinedGuests(); }}>
+                        <Text style={styles.panelEmpty}>Couldn't load. Please check your connection. <Text style={{ color: Colors.accent }}>Try again</Text></Text>
+                      </TouchableOpacity>
+                    );
+                  }
                   if (eligible.length === 0) {
                     return <Text style={styles.panelEmpty}>Nobody is available. Guests need to join the event before they can be made an Admin.</Text>;
                   }
@@ -1603,7 +1620,7 @@ export default function EventDetailScreen() {
               bottomInset={insets.bottom}
             >
               {allowedGuestsLoading ? (
-                <ActivityIndicator color={Colors.accent} style={{ marginVertical: sz(20) }} />
+                <WaitLine small onCancel={() => setShowGuestsPanel(false)} />
               ) : (
                 <>
                   {/* Organiser always pinned first, no Remove button. Same

@@ -21,6 +21,7 @@ import { Colors } from '../constants/colors';
 import PhotoLightbox, { type LightboxBusy } from '../components/PhotoLightbox';
 import { useAlert } from '../lib/useAlert';
 import { getRecycleBin, recycleBinRestore, recycleBinDeletePermanently, RecycleBinPhoto } from '../lib/api';
+import { WaitLine } from '../components/WaitLine';
 import { markGalleryRestored } from '../lib/galleryRefresh';
 import AppIcon from '../components/AppIcons';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT } from '../constants/buttons';
@@ -450,7 +451,7 @@ export default function RecycleBinScreen() {
       )}
 
       {loading ? (
-        <ActivityIndicator color={Colors.accent} style={{ marginTop: sz(40) }} />
+        <View style={{ marginTop: sz(24) }}><WaitLine small onCancel={() => router.back()} /></View>
       ) : loadError && photos.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyTitle}>{loadError}</Text>

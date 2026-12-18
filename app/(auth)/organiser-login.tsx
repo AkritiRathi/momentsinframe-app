@@ -5,7 +5,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useState, useEffect } from 'react';
-import { organiserExists, organiserSetup, organiserLogin, organiserResetPassword, sendOtp, verifyOtp } from '../../lib/api';
+import { organiserExists, QUICK_WAIT_MS, organiserSetup, organiserLogin, organiserResetPassword, sendOtp, verifyOtp } from '../../lib/api';
+import { WaitLine } from '../../components/WaitLine';
 import { saveOrganiserSession, getOrganiserPassword } from '../../lib/auth';
 import { getUserProfile } from '../../lib/storage';
 import OrganiserPasswordPopup from '../../components/OrganiserPasswordPopup';
@@ -40,7 +41,9 @@ export default function OrganiserLoginScreen() {
   const leave = () => { router.canGoBack() ? router.back() : router.replace('/(auth)/home'); };
   // `first`: only the first check says "Session expired" (2026-12-11, the user: "Yes to
   // all" — Try again no longer flashes it again before "Couldn't connect").
+  const [checkNo, setCheckNo] = useState(0); // each check: its own 5 s before the slow line
   async function runCheck(first = true) {
+      setCheckNo(n => n + 1);
       const profile = await getUserProfile();
       if (!profile) {
         showAlert('Error', 'Could not load your profile. Please restart the app.', [
@@ -63,7 +66,7 @@ export default function OrganiserLoginScreen() {
         { text: 'Try again', onPress: () => { void runCheck(false); } },
       ]);
       try {
-        const result = await organiserExists(profile.mobile);
+        const result = await organiserExists(profile.mobile, QUICK_WAIT_MS);
         if (typeof result?.exists !== 'boolean') { couldNotCheck(); return; }
         setMode(result.exists ? 'login' : 'setup');
       } catch {
@@ -207,7 +210,7 @@ export default function OrganiserLoginScreen() {
   if (mode === 'checking') {
     return (
       <SafeAreaView style={styles.container}>
-        <ActivityIndicator style={{ flex: 1 }} color={Colors.accent} />
+        <View style={{ flex: 1, justifyContent: 'center' }}><WaitLine key={checkNo} small onCancel={leave} /></View>
         {alertOverlay}
       </SafeAreaView>
     );

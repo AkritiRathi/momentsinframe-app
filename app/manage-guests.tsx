@@ -1,12 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, BackHandler,
+  View, Text, TouchableOpacity, StyleSheet, BackHandler,
 } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { markGalleryChanged } from '../lib/galleryRefresh';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Contacts from 'expo-contacts';
-import { listJoinedGuestsForUser, setGuestBlockedByUser } from '../lib/api';
+import { listJoinedGuestsForUser, QUICK_WAIT_MS, setGuestBlockedByUser } from '../lib/api';
+import { WaitLine } from '../components/WaitLine';
 
 // ⭐ THE ONLY "Manage Guests" IN THE APP (since 2026-10-23). It is opened
 // from the Event screen's ⚙️ menu (Organiser and Admins) AND from the gear
@@ -102,7 +103,7 @@ export default function ManageGuestsScreen() {
     // refresh. [Was: the list was replaced by "Network error".]
     if (!silent) setError(null);
     try {
-      const result = await listJoinedGuestsForUser(params.slug, phone);
+      const result = await listJoinedGuestsForUser(params.slug, phone, silent ? undefined : QUICK_WAIT_MS);
       if (result.guests) {
         const ownerPhone = result.owner_phone ?? params.adminPhone;
         const roleOrder: Record<string, number> = { organiser: 0, coadmin: 1, user: 2 };
@@ -248,7 +249,7 @@ export default function ManageGuestsScreen() {
         bottomInset={insets.bottom}
       >
         {loading ? (
-          <ActivityIndicator color={Colors.accent} style={{ marginVertical: sz(20) }} />
+          <WaitLine small onCancel={() => router.back()} />
         ) : error ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{error}</Text>

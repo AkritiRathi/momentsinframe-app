@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { getOrganiserPassword, openOrganiserLoginExpired } from '../../lib/auth';
 import { getUserProfile } from '../../lib/storage';
 import { listWhitelist, addToWhitelist, removeFromWhitelist, organiserLogin } from '../../lib/api';
+import { WaitLine } from '../../components/WaitLine';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
@@ -167,7 +168,7 @@ export default function WhitelistScreen() {
       </Text>
 
       {loading ? (
-        <ActivityIndicator style={styles.loader} color={Colors.accent} />
+        <View style={styles.loader}><WaitLine small onCancel={() => router.back()} /></View>
       ) : loadFailed ? (
         <View style={styles.failBox}>
           <Text style={styles.failText}>Couldn't load the list.</Text>

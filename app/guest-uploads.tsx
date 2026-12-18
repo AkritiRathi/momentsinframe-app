@@ -27,7 +27,8 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 // (project_prelaunch_tidyup.md). Unused since the iPhone save chain moved to lib/photoSave.ts.
 // let PhotoSaver: { saveToPhotos: (fileUri: string, dateTakenMs: number, albumName: string) => Promise<string | null> } | null = null;
 // try { PhotoSaver = require('photo-saver').default; } catch {}
-import { getEventPhotos, describeSkippedPhotos, isPhotoGoneError, DownloadCancelled, isDownloadCancelled } from '../lib/api';
+import { getEventPhotos, QUICK_WAIT_MS, describeSkippedPhotos, isPhotoGoneError, DownloadCancelled, isDownloadCancelled } from '../lib/api';
+import { WaitLine } from '../components/WaitLine';
 import { chooseZip } from '../lib/zipChoice';
 import { downloadZips } from '../lib/zipDownload';
 import { SkippedPhotosViewer } from '../components/SkippedPhotosViewer';
@@ -382,7 +383,7 @@ export default function GuestUploadsScreen() {
     setError(null);
     try {
       perfView.open('gu'); // ⏱ PERF
-      const data = await getEventPhotos(eventSlug, adminPhone);
+      const data = await getEventPhotos(eventSlug, adminPhone, undefined, QUICK_WAIT_MS);
       perfView.listLoaded(); // ⏱ PERF
       // G2 #13 (2026-12-13, the user: "Yes"): an error answer is not an empty
       // list — say it could not load, with Try again. [Was: "No photos uploaded yet."]
@@ -1377,7 +1378,7 @@ export default function GuestUploadsScreen() {
         {!loading && !error && photos.length > 0 && renderActionRow()}
 
         {loading ? (
-          <ActivityIndicator color={Colors.accent} style={{ marginTop: sz(40) }} />
+          <View style={{ marginTop: sz(24) }}><WaitLine small onCancel={() => router.back()} /></View>
         ) : error ? (
           <View style={styles.centerBox}>
             <Text style={styles.errorText}>{error}</Text>

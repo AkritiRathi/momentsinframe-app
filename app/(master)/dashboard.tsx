@@ -1,6 +1,6 @@
 import {
   View, Text, TouchableOpacity, StyleSheet, Modal, Keyboard,
-  FlatList, RefreshControl, ActivityIndicator, BackHandler, TextInput, Dimensions, TouchableWithoutFeedback,
+  FlatList, RefreshControl, ActivityIndicator, BackHandler, TextInput, Dimensions, TouchableWithoutFeedback, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -8,6 +8,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { getOrganiserPassword, saveOrganiserSession, openOrganiserLoginExpired } from '../../lib/auth';
 import { getUserProfile, saveJoinedEvent } from '../../lib/storage';
 import { listEvents, organiserChangePassword, joinEvent } from '../../lib/api';
+import { WaitLine } from '../../components/WaitLine';
 import { eventEndDay, eventEndTime } from '../../lib/eventEndDate';
 import { Colors } from '../../constants/colors';
 import { Typography } from '../../constants/typography';
@@ -225,7 +226,7 @@ export default function DashboardScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
-        <ActivityIndicator style={styles.loader} color={Colors.accent} />
+        <View style={styles.loader}><WaitLine small onCancel={handleSwitchToGuest} /></View>
       </SafeAreaView>
     );
   }
@@ -360,8 +361,13 @@ headerTitle: { ...Typography.sectionHeading, color: Colors.white },
   manageText: { fontSize: 13, color: '#888', fontWeight: '700' },
   // The setting marks at the bottom of the card (2026-12-10) — the old badge's look, normal case.
   // 2026-12-16: may wrap to a second line when three marks do not fit beside "Tap to manage →".
-  marks: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', flexShrink: 1, marginLeft: 8 },
-  mark: { flexShrink: 0, fontSize: 11, fontWeight: '800', color: Colors.accent, borderWidth: 1, borderColor: Colors.accent, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
+  // ⛔ flex: 1 = all the room beside "Tap to manage →" (2026-12-19, the user: "yes to all three fixes"). It was
+  // only as wide as its own marks; with the size rule's part-units (gap 17/3 on a 393-wide iPhone) adding them up
+  // again came out a hair wider than that box, so the second mark dropped to a new row though there was room.
+  marks: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', flex: 1, marginLeft: 8 },
+  // Android 12.5, iPhone 11 (2026-12-19, the user: "the complete event photos, etc ate looking very small"): Android's
+  // letters are narrower. 12.5 keeps the longest pair in one row down to a 360-wide Android (13 missed by 2 units).
+  mark: { flexShrink: 0, fontSize: Platform.OS === 'android' ? 12.5 : 11, fontWeight: '800', color: Colors.accent, borderWidth: 1, borderColor: Colors.accent, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
   openEventText: { fontSize: 13, fontWeight: '700', color: Colors.accent },
   empty: { alignItems: 'center', paddingTop: 60 },
   emptyText: { fontSize: 14, color: Colors.textMuted, textAlign: 'center' },

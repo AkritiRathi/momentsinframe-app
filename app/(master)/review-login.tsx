@@ -20,6 +20,7 @@ import { useAlert } from '../../lib/useAlert';
 import { eventEndText } from '../../lib/eventEndDate';
 import AppSwitch from '../../components/AppSwitch';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT, QUIET_BUTTON } from '../../constants/buttons';
+import { ScaledSheet } from '../../constants/scale';
 
 const MASTER_PHONE = '8826388888';
 
@@ -259,7 +260,7 @@ export default function ReviewLoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',

@@ -2,6 +2,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
 import HintTextInput from './HintTextInput';
 import { Colors } from '../constants/colors';
+import { ScaledSheet } from '../constants/scale';
 
 // ⭐ THE ONE SEARCH BOX (2026-10-30, the user's yes) — every search box in the
 // app uses this, on iPhone and Android. Its hint is drawn by the app, never by
@@ -49,7 +50,7 @@ export default function SearchBox({ value, onChangeText, hint = 'Search by name 
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   wrap: { paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: 0.5, borderBottomColor: '#222' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   grow: { flex: 1 },

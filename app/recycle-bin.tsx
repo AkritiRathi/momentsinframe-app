@@ -24,6 +24,7 @@ import { getRecycleBin, recycleBinRestore, recycleBinDeletePermanently, RecycleB
 import { markGalleryRestored } from '../lib/galleryRefresh';
 import AppIcon from '../components/AppIcons';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT } from '../constants/buttons';
+import { ScaledSheet, sz } from '../constants/scale';
 import { perfView } from '../lib/perf'; // ⏱ TRIP LOG fix 4 (2026-12-12) — remove after the trip
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
@@ -449,12 +450,12 @@ export default function RecycleBinScreen() {
       )}
 
       {loading ? (
-        <ActivityIndicator color={Colors.accent} style={{ marginTop: 40 }} />
+        <ActivityIndicator color={Colors.accent} style={{ marginTop: sz(40) }} />
       ) : loadError && photos.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyTitle}>{loadError}</Text>
-          <TouchableOpacity onPress={() => { void load(); }} style={{ marginTop: 12 }}>
-            <Text style={{ color: Colors.accent, fontSize: 15, fontWeight: '600' }}>Try again</Text>
+          <TouchableOpacity onPress={() => { void load(); }} style={{ marginTop: sz(12) }}>
+            <Text style={{ color: Colors.accent, fontSize: sz(15), fontWeight: '600' }}>Try again</Text>
           </TouchableOpacity>
         </View>
       ) : photos.length === 0 ? (
@@ -509,7 +510,7 @@ export default function RecycleBinScreen() {
             ref={listRef}
             data={binRowList}
             keyExtractor={row => row.key}
-            contentContainerStyle={{ paddingBottom: 16 }}
+            contentContainerStyle={{ paddingBottom: sz(16) }}
             renderScrollComponent={renderBinScroll} /* 2026-12-09: the shared UI-thread scroll view */
             onScroll={e => {
               scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
@@ -629,7 +630,7 @@ export default function RecycleBinScreen() {
             <View style={[styles.viewerBar, { paddingBottom: 16 + insets.bottom }]}>
               {/* Always two lines (the top one may be blank) — one height for
                   every photo, so the photo does not move when swiping. */}
-              <View style={{ gap: 2 }}>
+              <View style={{ gap: sz(2) }}>
                 <Text style={styles.viewerDays} numberOfLines={1}>{viewerLines(current)[0] || ' '}</Text>
                 <Text style={styles.viewerDays} numberOfLines={1}>{viewerLines(current)[1]}</Text>
               </View>
@@ -638,6 +639,7 @@ export default function RecycleBinScreen() {
                   down when swiping (the user, 2026-11-01). On a read-only
                   photo it is invisible and cannot be tapped. */}
               <View
+                collapsable={false} /* Android: never rebuilt when its opacity switches (2026-12-18, as event.tsx) */
                 style={[styles.barRow, !isMine(current) && { opacity: 0 }]}
                 pointerEvents={isMine(current) ? 'auto' : 'none'}
               >
@@ -714,7 +716,7 @@ function binRows(list: RecycleBinPhoto[]): BinRow[] {
   return rows;
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   partHead: { height: HEAD_H, justifyContent: 'flex-end', paddingHorizontal: 12, paddingBottom: 6 },
   // The Event screen's date-heading style (app/event.tsx dateHeaderText) — the user,
   // 2026-12-16: "a little bigger and bold". [Was: 13, '600', grey.]
@@ -765,4 +767,5 @@ const styles = StyleSheet.create({
   viewerCounter: { fontSize: 15, color: Colors.white, fontWeight: '600' },
   viewerBar: { paddingHorizontal: 16, paddingTop: 12, gap: 10 },
   viewerDays: { fontSize: 13, color: Colors.textMuted, textAlign: 'center' },
-});
+// KEEP as written (2026-12-18, the size rule — constants/scale.ts): gridRow + partHead's height = drag-to-select maths (GRID_GAP, HEAD_H).
+}, { gridRow: true, partHead: ['height'] });

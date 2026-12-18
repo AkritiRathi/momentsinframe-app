@@ -14,6 +14,7 @@ import * as Linking from 'expo-linking';
 import { PRIVACY_URL, TERMS_URL } from '../../constants/config';
 import { BackArrow } from '../../components/NavIcons';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT } from '../../constants/buttons';
+import { ScaledSheet, sz } from '../../constants/scale';
 import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 type Step = 'phone' | 'details';
@@ -268,7 +269,7 @@ export default function NameEntryScreen() {
             </Text>
           ) : (
             /* "Details once entered cannot be changed." REMOVED 2026-12-10 (the user: "1. Yes") — no longer true: the name can be changed at sign-in and in Your Details. */
-            <View style={{ height: 24 }} />
+            <View style={{ height: sz(24) }} />
           )}
 
           <View style={styles.form}>
@@ -390,7 +391,7 @@ export default function NameEntryScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   root: { flex: 1, backgroundColor: Colors.background },
   flex: { flex: 1 },
   container: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 64, paddingBottom: 40 },

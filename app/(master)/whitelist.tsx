@@ -13,6 +13,7 @@ import { Typography } from '../../constants/typography';
 import { useAlert } from '../../lib/useAlert';
 import ButtonRow from '../../components/ButtonRow';
 import { POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../../constants/buttons';
+import { ScaledSheet, sz } from '../../constants/scale';
 
 const MASTER_PHONE = '8826388888';
 
@@ -208,7 +209,7 @@ export default function WhitelistScreen() {
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.confirmBtn} onPress={handleAdd} disabled={addLoading}>
                   {addLoading ? (
-                    <ActivityIndicator size="small" color={Colors.background} />
+                    <ActivityIndicator size="small" color={Colors.background} style={{ height: sz(18) }} />
                   ) : (
                     <Text style={styles.confirmBtnText}>Add</Text>
                   )}
@@ -251,7 +252,7 @@ export default function WhitelistScreen() {
                   disabled={deletePasswordLoading}
                 >
                   {deletePasswordLoading ? (
-                    <ActivityIndicator size="small" color={Colors.background} />
+                    <ActivityIndicator size="small" color={Colors.background} style={{ height: sz(18) }} />
                   ) : (
                     <Text style={styles.deleteModalConfirmText}>Next</Text>
                   )}
@@ -302,7 +303,7 @@ export default function WhitelistScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',

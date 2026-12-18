@@ -20,6 +20,7 @@ import { BackArrow } from '../../components/NavIcons';
 import AppIcon from '../../components/AppIcons';
 import ButtonRow from '../../components/ButtonRow';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT, POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../../constants/buttons';
+import { ScaledSheet, sz } from '../../constants/scale';
 // Shown on both create pop-ups (2026-12-16): no route can rename an event.
 const NAME_CANNOT_CHANGE = 'The event name cannot be changed later.';
 
@@ -168,7 +169,7 @@ export default function CreateEventScreen() {
                 constants/albumEvent.ts). No line under the name while OFF
                 (2026-11-16, the user: "Manage Event → Event Settings is only
                 mentioned once" — the info box below says it). */}
-            <View style={{ marginBottom: 12 }}>
+            <View style={{ marginBottom: sz(12) }}>
             {/* ⭐ 2026-12-10 (the user: "I want a superscript \"i\" to be displayed here also for
                 \"Complete event photos\" so any one knows when turned on what will it do and that
                 they cannot change it later" → "3. Yes"): the ⓘ opens the points whether the
@@ -256,7 +257,7 @@ export default function CreateEventScreen() {
             <Text style={styles.modalName}>{name.trim()}</Text>
             <Text style={[styles.modalWarning, styles.modalNameNote]}>{NAME_CANNOT_CHANGE}</Text>
             {photographersPhotos && (
-              <View style={{ marginBottom: 12 }}>
+              <View style={{ marginBottom: sz(12) }}>
                 <Text style={styles.modalStrong}>{ALBUM_EVENT_NAME}</Text>
                 <BulletLines lines={ALBUM_EVENT_BULLETS_CREATE} size="large" />
               </View>
@@ -298,7 +299,7 @@ export default function CreateEventScreen() {
               {ALBUM_EVENT_NAME}: <Text style={styles.modalStrong}>{photographersPhotos ? 'On' : 'Off'}</Text>
             </Text>
             {photographersPhotos && (
-              <View style={{ marginBottom: 12, marginTop: -4 }}>
+              <View style={{ marginBottom: sz(12), marginTop: sz(-4) }}>
                 <BulletLines lines={ALBUM_EVENT_BULLETS_CREATE} size="large" />
               </View>
             )}
@@ -319,7 +320,7 @@ export default function CreateEventScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   flex: { flex: 1 },
   scroll: { flexGrow: 1 },

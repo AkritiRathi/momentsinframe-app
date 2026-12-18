@@ -2,6 +2,7 @@ import React from 'react';
 import { Platform, StyleProp, StyleSheet, Text, TextStyle, View } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { Colors } from '../constants/colors';
+import { sz } from '../constants/scale';
 
 // ⭐ THE APP'S ICONS — ONE place for every screen (2026-12-17, the Look group,
 // point 30; the user: "any universal function to be used for this change must
@@ -83,7 +84,9 @@ type Props = { name: IconName; style?: StyleProp<TextStyle>; /** Android colour 
 export default function AppIcon({ name, style, color }: Props) {
   if (Platform.OS !== 'android') return <Text style={style}>{EMOJI[name]}</Text>;
   const s = (StyleSheet.flatten(style) || {}) as TextStyle;
-  const size = typeof s.fontSize === 'number' ? s.fontSize : 16;
+  // A passed fontSize is already through the size rule (the caller's ScaledSheet); only the
+  // fallback needs it (2026-12-18, constants/scale.ts).
+  const size = typeof s.fontSize === 'number' ? s.fontSize : sz(16);
   const box = Math.round(size * 1.15);
   const { margin, marginTop, marginBottom, marginLeft, marginRight, marginHorizontal, marginVertical, opacity } = s as any;
   return (

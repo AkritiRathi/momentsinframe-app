@@ -16,6 +16,7 @@ import { useAlert } from '../../lib/useAlert';
 import { BackArrow } from '../../components/NavIcons';
 import AppIcon from '../../components/AppIcons';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT } from '../../constants/buttons';
+import { ScaledSheet } from '../../constants/scale';
 type Mode = 'checking' | 'setup' | 'login' | 'forgot';
 
 export default function OrganiserLoginScreen() {
@@ -413,7 +414,7 @@ export default function OrganiserLoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   flex: { flex: 1 },
   back: { paddingTop: 16, paddingHorizontal: 16 },

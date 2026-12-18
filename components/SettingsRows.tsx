@@ -29,6 +29,7 @@ import { Colors } from '../constants/colors';
 
 import { BackArrow, Chevron } from './NavIcons';
 import AppSwitch from './AppSwitch';
+import { ScaledSheet, sz } from '../constants/scale';
 export const SETTINGS_PAGE_MARGIN = 24;
 
 export function NavRow({ label, onPress, style, disabled }: {
@@ -194,11 +195,11 @@ export function CardFooterSwitch({ label, status, info, infoOpen, onInfoPress, v
 export function SettingsHeader({ title, onBack }: { title: string; onBack: () => void }) {
   return (
     <View style={rowStyles.header}>
-      <TouchableOpacity onPress={onBack} style={{ width: 40 }}>
+      <TouchableOpacity onPress={onBack} style={{ width: sz(40) }}>
         <BackArrow style={rowStyles.headerBack} />
       </TouchableOpacity>
       <Text style={rowStyles.headerTitle}>{title}</Text>
-      <View style={{ width: 40 }} />
+      <View style={{ width: sz(40) }} />
     </View>
   );
 }
@@ -209,7 +210,7 @@ export function SettingsHeader({ title, onBack }: { title: string; onBack: () =>
 export function BulletLines({ lines, size = 'small' }: { lines: string[]; size?: 'small' | 'large' }) {
   const text = size === 'large' ? rowStyles.bulletTextLarge : rowStyles.bulletText;
   return (
-    <View style={{ marginTop: 4 }}>
+    <View style={{ marginTop: sz(4) }}>
       {lines.map((l, i) => (
         <View key={i} style={rowStyles.bulletRow}>
           <Text style={text}>•</Text>
@@ -223,7 +224,7 @@ export function BulletLines({ lines, size = 'small' }: { lines: string[]; size?:
 // Values taken from Home (app/(auth)/home.tsx navRow / navRowGroup /
 // navRowInner / subRow, 2026-11-07) and, for the switch card, from Event
 // Settings (event-detail.tsx settingRow, 2026-11-06) with Home's name font.
-export const rowStyles = StyleSheet.create({
+export const rowStyles = ScaledSheet.create({
   navRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1A1A1A', borderWidth: 0.5, borderColor: '#2A2A2A', borderRadius: 8, paddingVertical: 14, paddingHorizontal: 12, marginBottom: 8 },
   group: { backgroundColor: '#1A1A1A', borderWidth: 0.5, borderColor: '#2A2A2A', borderRadius: 8, marginBottom: 8, overflow: 'hidden' },
   groupInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, paddingHorizontal: 12 },

@@ -15,6 +15,7 @@ import { ALBUM_EVENT_NAME } from '../../constants/albumEvent';
 import { useAlert } from '../../lib/useAlert';
 import { BackArrow } from '../../components/NavIcons';
 import AppIcon from '../../components/AppIcons';
+import { ScaledSheet } from '../../constants/scale';
 import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 type Event = {
@@ -187,7 +188,9 @@ export default function DashboardScreen() {
             <Text style={styles.metaLabel}>EXPIRES</Text>
             {/* Two fixed lines, the same on both phones (2026-12-17, B4 point 21). */}
             <Text style={styles.metaValue}>{eventEndDay(item.expires_at)}</Text>
-            <Text style={styles.metaValue}>{eventEndTime(item.expires_at)}</Text>
+            {/* 2026-12-18 (the user: "yes for 15"): one line always; on a narrow screen (Samsung, 384 units
+                wide — measured) the time shrinks a little instead of wrapping "IST" to a third line. */}
+            <Text style={styles.metaValue} numberOfLines={1} adjustsFontSizeToFit>{eventEndTime(item.expires_at)}</Text>
           </View>
           <View style={styles.metaItem}>
             <Text style={styles.metaLabel}>PHOTOS</Text>
@@ -208,9 +211,11 @@ export default function DashboardScreen() {
           <View style={styles.marks}>
             {/* Invite only always at the far right (2026-12-10, the user: "Invite Only should always be on the right." -> "Yes"). */}
             {/* 2026-12-16 (the user: "Yes to all"): first in the row, so Invite only stays at the far right. */}
-            {item.photographers_photos && <Text style={styles.mark}>{ALBUM_EVENT_NAME}</Text>}
-            {item.view_only && <Text style={styles.mark}>View only</Text>}
-            {item.is_closed && <Text style={styles.mark}>Invite only</Text>}
+            {/* 2026-12-18 (the user: "yes for 15"): each mark exactly one line. Measured on the Samsung: Android
+                sized each mark two lines tall (34.5 units) with its words on one line. */}
+            {item.photographers_photos && <Text style={styles.mark} numberOfLines={1}>{ALBUM_EVENT_NAME}</Text>}
+            {item.view_only && <Text style={styles.mark} numberOfLines={1}>View only</Text>}
+            {item.is_closed && <Text style={styles.mark} numberOfLines={1}>Invite only</Text>}
           </View>
         </View>
       </TouchableOpacity>
@@ -319,7 +324,7 @@ export default function DashboardScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   loader: { flex: 1, marginTop: 100 },
   header: {

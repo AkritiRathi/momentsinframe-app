@@ -22,6 +22,7 @@ import { eventEndText } from '../../lib/eventEndDate';
 import { BackArrow, Chevron } from '../../components/NavIcons';
 import AppIcon from '../../components/AppIcons';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT, POPUP_BUTTON, POPUP_BUTTON_TEXT } from '../../constants/buttons';
+import { ScaledSheet, sz } from '../../constants/scale';
 import { tripLine } from '../../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 function isExpired(expiresAt: string): boolean {
@@ -286,7 +287,10 @@ export default function JoinEventScreen() {
       let isAdmin = entry.isOrganiser ?? false;
       let adminRole = isAdmin ? 'organiser' : '';
       if (!isAdmin && profile?.mobile) {
-        const adminCheck = await checkAdminStatus(entry.slug, profile.mobile, QUICK_WAIT_MS) as { isAdmin?: boolean; role?: string; error?: string };
+        // No connection = "could not check" too (2026-12-18, the user: guests and Admins could not
+        // open a saved event offline — "Could not open event" — while its Organiser could).
+        const adminCheck = await (checkAdminStatus(entry.slug, profile.mobile, QUICK_WAIT_MS) as Promise<{ isAdmin?: boolean; role?: string; error?: string }>)
+          .catch(() => ({ isAdmin: false, role: '', error: 'could not check' }));
         if (gone()) return;
         if (adminCheck?.error) {
           // Could not check: keep the SAVED role (an Admin stays Admin), as the list does.
@@ -597,8 +601,8 @@ export default function JoinEventScreen() {
           </Text>
         )}
 
-        <Text style={[styles.sectionLabel, { marginTop: 20 }]}>JOIN A NEW EVENT</Text>
-        <Text style={[styles.label, codeEvent && { marginBottom: 6 }]}>EVENT CODE</Text>
+        <Text style={[styles.sectionLabel, { marginTop: sz(20) }]}>JOIN A NEW EVENT</Text>
+        <Text style={[styles.label, codeEvent && { marginBottom: sz(6) }]}>EVENT CODE</Text>
         {codeEvent && <Text style={styles.codeEventName} numberOfLines={1}>{codeEvent.name}</Text>}
         <TextInput
           style={styles.codeInput}
@@ -617,13 +621,13 @@ export default function JoinEventScreen() {
           disabled={code.length !== 6 || loading}
         >
           {loading
-            ? <ActivityIndicator color={Colors.background} />
+            ? <ActivityIndicator color={Colors.background} style={{ height: sz(18) }} />
             : <Text style={styles.joinBtnText}>Join Event</Text>
           }
         </TouchableOpacity>
         {/* Only on a slow line (after 5 s): say so, and a way to stop waiting. */}
         {opening && openingSlow && loading && (
-          <Text style={[styles.refreshHint, { textAlign: 'center', marginTop: 10 }]}>
+          <Text style={[styles.refreshHint, { textAlign: 'center', marginTop: sz(10) }]}>
             {SLOW_TEXT}{'  '}
             <Text style={styles.refreshRetry} onPress={cancelOpening}>Cancel</Text>
           </Text>
@@ -665,7 +669,7 @@ export default function JoinEventScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   back: { paddingTop: 16, paddingHorizontal: 16, paddingBottom: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
   backText: { fontSize: 24, color: Colors.textMuted },

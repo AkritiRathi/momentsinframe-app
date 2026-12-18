@@ -56,6 +56,8 @@ import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { readPhotoOrder, inPhotoOrder, orderWords, type PhotoOrder } from '../lib/photoOrder';
 import { BackArrow } from '../components/NavIcons';
 import { useBackDuringDownload, stopDownloadNow } from '../lib/downloadBack';
+import { photoDateLabel } from '../lib/dateLabel';
+import { ScaledSheet, sz } from '../constants/scale';
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
@@ -98,13 +100,8 @@ type ListItem =
 // Find My Photos (this used the phone's own time zone), the same 'en-IN' style
 // ("Sept"), and the YEAR when it is not this year — "9 Oct 2008". Without the
 // year, 9 Oct 2008 and 9 Oct 2010 were put under ONE heading.
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  const year = (x: Date) => x.toLocaleDateString('en-IN', { year: 'numeric', timeZone: 'Asia/Kolkata' });
-  return d.toLocaleDateString('en-IN', year(d) === year(new Date())
-    ? { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }
-    : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
-}
+// [2026-12-18: moved, unchanged, to the shared lib/dateLabel.ts]
+const formatDate = photoDateLabel;
 
 function chunk<T>(arr: T[], size: number): T[][] {
   const result: T[][] = [];
@@ -198,7 +195,7 @@ export default function GuestUploadsScreen() {
   const zipAbortRef = useRef<AbortController | null>(null);
   const zipTaskRef = useRef<{ cancelAsync: () => Promise<void> } | null>(null);
   // Android Back during a bulk download asks "Stop download?" (lib/downloadBack.ts, point 37).
-  useBackDuringDownload(downloadingBulk, isAlertVisible, showAlert, () => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef));
+  const { backDuringDownload, askStopDownload } = useBackDuringDownload(downloadingBulk, isAlertVisible, showAlert, () => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef));
   // The "Missing from download" viewer (components/SkippedPhotosViewer.tsx), opened
   // by View after a ZIP — 2026-12-07, [universal-zip] (a), the user's "Yes".
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
@@ -331,6 +328,7 @@ export default function GuestUploadsScreen() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (backTopNowRef.current()) return true; // a pop-up on top closes first (as event.tsx)
       if (isAlertVisible) return true;
+      if (backDuringDownload()) return true; // downloading: ask first (lib/downloadBack.ts)
       void cancelWithCheck();
       return true;
     });
@@ -1295,7 +1293,7 @@ export default function GuestUploadsScreen() {
                   ? (zipBytes ? 'Downloading ZIP' : 'Preparing ZIP')
                   : 'Downloading'}
               </Text>
-              <TouchableOpacity onPress={() => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef)}>
+              <TouchableOpacity onPress={askStopDownload}>
                 <Text style={styles.uploadOverlayCancel}>Cancel</Text>
               </TouchableOpacity>
             </View>
@@ -1309,7 +1307,7 @@ export default function GuestUploadsScreen() {
                       ? `Preparing ZIP ${downloadProgress.current} of ${downloadProgress.total}…`
                       : 'Preparing ZIP… this may take a minute'}
                   </Text>
-                  <ActivityIndicator color={Colors.accent} style={{ marginVertical: 8 }} />
+                  <ActivityIndicator color={Colors.accent} style={{ marginVertical: sz(8) }} />
                   <Text style={styles.uploadOverlayPct}>Keep this screen open</Text>
                 </>
               ) : (
@@ -1351,7 +1349,7 @@ export default function GuestUploadsScreen() {
         <View style={{ paddingTop: insets.top }}>
           <View style={styles.eventHeader}>
             <View style={styles.eventHeaderTopRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: sz(8) }}>
                 <TouchableOpacity onPress={() => {
                   if (mode !== 'normal') { void cancelWithCheck(); return; }
                   router.back();
@@ -1379,7 +1377,7 @@ export default function GuestUploadsScreen() {
         {!loading && !error && photos.length > 0 && renderActionRow()}
 
         {loading ? (
-          <ActivityIndicator color={Colors.accent} style={{ marginTop: 40 }} />
+          <ActivityIndicator color={Colors.accent} style={{ marginTop: sz(40) }} />
         ) : error ? (
           <View style={styles.centerBox}>
             <Text style={styles.errorText}>{error}</Text>
@@ -1480,7 +1478,7 @@ export default function GuestUploadsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   // Header
   eventHeader: { paddingTop: 16, paddingBottom: 16, paddingHorizontal: 16, borderBottomWidth: 0.5, borderBottomColor: '#222' },
   eventHeaderTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
@@ -1582,4 +1580,6 @@ const styles = StyleSheet.create({
   lbDeletingText: { fontSize: 14, fontWeight: '700', color: Colors.white },
   lbDownloadOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 10, justifyContent: 'center', alignItems: 'center', gap: 12 },
   lbDownloadText: { color: Colors.white, fontSize: 14, fontWeight: '500' },
-});
+// KEEP as written (2026-12-18, the size rule — constants/scale.ts): photoRow = drag-to-select maths; the date row's height must equal the
+// DateCircle; lbImg is screen-width based.
+}, { photoRow: true, lbImg: true, dateHeader: ['lineHeight'], dateHeaderCircle: true });

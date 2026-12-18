@@ -2,6 +2,7 @@ import React from 'react';
 import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Colors } from '../constants/colors';
 import { POPUP_BUTTON, POPUP_BUTTON_TEXT } from '../constants/buttons';
+import { ScaledSheet } from '../constants/scale';
 
 interface Props {
   visible: boolean;
@@ -32,7 +33,7 @@ export default function PermissionPrimingModal({ visible, icon, title, descripti
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.6)',

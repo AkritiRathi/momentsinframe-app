@@ -14,6 +14,7 @@ import {
 } from '../lib/api';
 import ButtonRow from './ButtonRow';
 import { POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
+import { ScaledSheet } from '../constants/scale';
 
 // ⭐ ONE Organiser password pop-up (2026-12-10, the user: "they should be the
 // same - match it to the Your Details - its better" → "Yes"). Moved UNCHANGED
@@ -221,7 +222,7 @@ export default function OrganiserPasswordPopup({ start, mobile, fullName, onClos
 }
 
 // The same look as Your Details (moved with it, values unchanged).
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   overlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', padding: 24 },
   box: { backgroundColor: '#1C1C1C', borderRadius: 16, padding: 24, borderWidth: 0.5, borderColor: '#333' },
   pwTitle: { fontSize: 15, fontWeight: '700', color: Colors.white, marginBottom: 16 },

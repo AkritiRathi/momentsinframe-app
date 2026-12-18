@@ -8,6 +8,7 @@
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../constants/colors';
 import { POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
+import { ScaledSheet } from '../constants/scale';
 
 export type ConfirmPerson = { name: string; numbers: { phone: string; note?: string }[] };
 
@@ -53,7 +54,7 @@ export default function ConfirmListCard({ title, subtitle, people, actionLabel, 
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', padding: 24 },
   card: { backgroundColor: '#1C1C1C', borderRadius: 16, padding: 20, borderWidth: 0.5, borderColor: '#333', maxHeight: '85%' },
   title: { fontSize: 16, fontWeight: '800', color: Colors.white, textAlign: 'center' },

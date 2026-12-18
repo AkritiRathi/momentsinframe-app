@@ -4,6 +4,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import PhotoViewer from './PhotoViewer';
 import { Colors } from '../constants/colors';
+import { ScaledSheet } from '../constants/scale';
 
 // ⭐ THE ONE FULL-SCREEN PHOTO (2026-11-08, the user: "Is it not better to make
 // a universal code for all the lightbox in the 3 screens …" + "the Recycle bin
@@ -175,7 +176,7 @@ export default function PhotoLightbox<T>(p: Props<T>) {
 
 // The look of the Event screen's full-screen photo (event.tsx lb* styles,
 // with their reasons) — now the one look for all four screens.
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   inner: { flex: 1, backgroundColor: '#000' },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 0.5, borderBottomColor: '#1a1a1a' },
   counter: { fontSize: 13, color: '#666', flex: 1 },

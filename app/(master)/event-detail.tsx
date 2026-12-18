@@ -29,6 +29,7 @@ import { ALBUM_EVENT_NAME, ALBUM_EVENT_BULLETS_SETTINGS, ALBUM_EVENT_BULLETS_NOT
 import { BackArrow } from '../../components/NavIcons';
 import ButtonRow from '../../components/ButtonRow';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT, POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../../constants/buttons';
+import { ScaledSheet, sz } from '../../constants/scale';
 // ⛔ ONE MATCH RULE FOR EVERY PEOPLE-SEARCH ON THIS SCREEN. Three lists use
 // it, so they cannot drift apart (app/manage-guests.tsx carries the same rule). It matches anything a row can DISPLAY: the
 // name from the organiser's contacts, the name the person registered with,
@@ -993,7 +994,7 @@ export default function EventDetailScreen() {
           <Text style={styles.pageTitle}>Event Settings</Text>
         </View>
         {/* 2026-12-05 (the user: "Yes"): more room under the name here only. */}
-        <Text style={[styles.eventName, { marginBottom: 24 }]}>{params.name}</Text>
+        <Text style={[styles.eventName, { marginBottom: sz(24) }]}>{params.name}</Text>
         {/* ⭐ Photographer's photos (2026-11-11, the user): chosen when the event
             was created, shown here locked (never changed). In such an event,
             "Show all photos to everyone" sits under it like Allowed Guests
@@ -1104,8 +1105,8 @@ export default function EventDetailScreen() {
         <Text style={styles.eventName}>{params.name}</Text>
         {/* Created and Expires on their own lines, so the date never breaks in the middle
             (2026-12-18, the user: "Yes to all"). */}
-        <Text style={[styles.eventSub, { marginBottom: 2 }]}>Created: {formatDate(params.created_at)}</Text>
-        <Text style={[styles.eventSub, { marginBottom: 4 }]}>Expires: {eventEndText(params.expires_at)}</Text>
+        <Text style={[styles.eventSub, { marginBottom: sz(2) }]}>Created: {formatDate(params.created_at)}</Text>
+        <Text style={[styles.eventSub, { marginBottom: sz(4) }]}>Expires: {eventEndText(params.expires_at)}</Text>
         <Text style={styles.eventSub}>
           {params.photo_count} {Number(params.photo_count) === 1 ? 'photo' : 'photos'} · {formatStorage(parseInt(params.total_size_bytes ?? '0', 10))} · Event Code: <Text style={styles.codeHighlight}>{params.join_code}</Text>
         </Text>
@@ -1142,7 +1143,7 @@ export default function EventDetailScreen() {
           </TouchableOpacity>
         </View>
 
-        <NavRow label="Event Settings" style={{ marginTop: 16 }} onPress={() => { setOpenInfo(null); setSettingsOpen(true); }} />
+        <NavRow label="Event Settings" style={{ marginTop: sz(16) }} onPress={() => { setOpenInfo(null); setSettingsOpen(true); }} />
         {/* ONE Manage Guests for the whole app (2026-10-23): the same screen
             the Event screen's ⚙️ menu opens. (Until 2026-11-06 it was the only
             item in a ⚙️ gear menu at the top right.) */}
@@ -1235,12 +1236,12 @@ export default function EventDetailScreen() {
                   ? 'These people were removed from Allowed Guests and will be able to get in again:'
                   : 'Anyone with the event code will be able to join. Your Allowed Guests list is kept.'}
               </Text>
-              <ScrollView style={{ maxHeight: 260 }}>
+              <ScrollView style={{ maxHeight: sz(260) }}>
                 {inviteOffList.map(p => (
-                  <View key={p.mobile} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 }}>
-                    <View style={{ flex: 1, marginRight: 12 }}>
-                      <Text style={{ color: Colors.white, fontSize: 14, fontWeight: '600' }}>{p.name}</Text>
-                      <Text style={{ color: Colors.textMuted, fontSize: 12 }}>+91 {p.mobile}</Text>
+                  <View key={p.mobile} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: sz(8) }}>
+                    <View style={{ flex: 1, marginRight: sz(12) }}>
+                      <Text style={{ color: Colors.white, fontSize: sz(14), fontWeight: '600' }}>{p.name}</Text>
+                      <Text style={{ color: Colors.textMuted, fontSize: sz(12) }}>+91 {p.mobile}</Text>
                     </View>
                     {blockingPhone === p.mobile
                       ? <ActivityIndicator color={Colors.accent} />
@@ -1251,7 +1252,7 @@ export default function EventDetailScreen() {
                 ))}
               </ScrollView>
               {inviteOffList.length > 0 && (
-                <Text style={[styles.deleteModalWarning, { marginTop: 8 }]}>Block anyone you want to keep out.</Text>
+                <Text style={[styles.deleteModalWarning, { marginTop: sz(8) }]}>Block anyone you want to keep out.</Text>
               )}
               <ButtonRow style={styles.deleteModalButtons}>
                 <TouchableOpacity style={styles.deleteModalCancel} onPress={() => setInviteOffList(null)}>
@@ -1357,7 +1358,7 @@ export default function EventDetailScreen() {
           <SearchBox value={coadminListSearch} onChangeText={setCoadminListSearch} />
           <ScrollView contentContainerStyle={styles.panelScroll}>
             {coadminsLoading ? (
-              <ActivityIndicator color={Colors.accent} style={{ marginVertical: 20 }} />
+              <ActivityIndicator color={Colors.accent} style={{ marginVertical: sz(20) }} />
             ) : coadminsFailed && coadmins.length === 0 ? (
               <TouchableOpacity onPress={() => { void loadCoadmins(); }}>
                 <Text style={styles.emptyText}>Couldn't load. Please check your connection. <Text style={{ color: Colors.accent }}>Try again</Text></Text>
@@ -1402,7 +1403,7 @@ export default function EventDetailScreen() {
               })
             )}
             <TouchableOpacity
-              style={[styles.btn, { marginTop: 12, borderColor: Colors.accent, opacity: addingCoadmin ? 0.5 : 1 }]}
+              style={[styles.btn, { marginTop: sz(12), borderColor: Colors.accent, opacity: addingCoadmin ? 0.5 : 1 }]}
               onPress={handleAddCoadmin}
               disabled={addingCoadmin}
             >
@@ -1452,7 +1453,7 @@ export default function EventDetailScreen() {
               <SearchBox value={coadminSearch} onChangeText={setCoadminSearch} />
               <ScrollView contentContainerStyle={styles.panelScroll}>
                 {joinedGuestsLoading ? (
-                  <ActivityIndicator color={Colors.accent} style={{ marginTop: 24 }} />
+                  <ActivityIndicator color={Colors.accent} style={{ marginTop: sz(24) }} />
                 ) : (() => {
                   // ⛔ EVERYONE WHO JOINED IS LISTED, MINUS THE ORGANISER.
                   // Status is SHOWN with a badge, never filtered out — see the
@@ -1602,7 +1603,7 @@ export default function EventDetailScreen() {
               bottomInset={insets.bottom}
             >
               {allowedGuestsLoading ? (
-                <ActivityIndicator color={Colors.accent} style={{ marginVertical: 20 }} />
+                <ActivityIndicator color={Colors.accent} style={{ marginVertical: sz(20) }} />
               ) : (
                 <>
                   {/* Organiser always pinned first, no Remove button. Same
@@ -1619,12 +1620,12 @@ export default function EventDetailScreen() {
                   </View>
                   {allowedGuestsFailed && allowedGuests.length === 0
                     ? <TouchableOpacity onPress={() => { void loadAllowedGuests(); }}>
-                        <Text style={[styles.emptyText, { marginTop: 12 }]}>Couldn't load. Please check your connection. <Text style={{ color: Colors.accent }}>Try again</Text></Text>
+                        <Text style={[styles.emptyText, { marginTop: sz(12) }]}>Couldn't load. Please check your connection. <Text style={{ color: Colors.accent }}>Try again</Text></Text>
                       </TouchableOpacity>
                     : allowedGuests.length === 0
-                    ? <Text style={[styles.emptyText, { marginTop: 12 }]}>No guests added yet. Add guests to let them in.</Text>
+                    ? <Text style={[styles.emptyText, { marginTop: sz(12) }]}>No guests added yet. Add guests to let them in.</Text>
                     : shownAllowed.length === 0 && shownBlockedNotAllowed.length === 0
-                    ? <Text style={[styles.emptyText, { marginTop: 12 }]}>No one matches that search.</Text>
+                    ? <Text style={[styles.emptyText, { marginTop: sz(12) }]}>No one matches that search.</Text>
                     : shownAllowed.map(g => {
                         const contactName = guestContactMap[g.phone] ?? null;
                         // Signed-in name first, as in Manage Guests (the user,
@@ -1636,7 +1637,7 @@ export default function EventDetailScreen() {
                         const marked = removeMarks.isMarked(g.phone);
                         return (
                           <View key={g.phone} style={styles.coadminRow}>
-                            <View style={[styles.coadminInfo, marked && markedRowStyle]}>
+                            <View collapsable={false} style={[styles.coadminInfo, marked && markedRowStyle]}>
                               <PersonLines name={signedInName} contactName={contactName} phone={g.phone} photoCount={g.photo_count ?? 0} />
                             </View>
                             {/* Remove marks the person; Undo unmarks (2026-12-17). The shown name is
@@ -1810,7 +1811,7 @@ export default function EventDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   scroll: { padding: 20 },
   pageHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16, paddingRight: 4 },

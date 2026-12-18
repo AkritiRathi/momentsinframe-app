@@ -19,6 +19,7 @@ import {
 } from '../lib/api';
 import { oneNoteForAll, reportedByText, reportedPhotosIntro, REPORT_TEXT, STATUS_TEXT, STATUS_SHORT } from '../lib/reports';
 import { notePhotoRemoved } from '../lib/galleryRefresh';
+import { ScaledSheet } from '../constants/scale';
 import { perfView } from '../lib/perf'; // ⏱ TRIP LOG fix 4 (2026-12-12) — remove after the trip
 
 // ⭐ REPORTED PHOTOS (2026-11-30, the user's yes; memory project_report_a_photo).
@@ -601,7 +602,7 @@ function OrganiserNote({ note }: { note: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   page: { flex: 1, backgroundColor: Colors.background },
   header: { paddingHorizontal: SETTINGS_PAGE_MARGIN },
   intro: { fontSize: 13, lineHeight: 19, color: '#BBB', textAlign: 'justify', marginBottom: 16 },
@@ -643,4 +644,6 @@ const styles = StyleSheet.create({
   retryText: { fontSize: 14, fontWeight: '600', color: Colors.accent },
   // Over the note pop-up (290), under the standard pop-ups (300).
   busy: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, zIndex: 295, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
-});
+// KEEP as written (2026-12-18, the size rule — constants/scale.ts): the page edge and tile gap are used in the tile-size maths (tileSize) and
+// the list's inline padding — all kept together.
+}, { header: true, pair: true });

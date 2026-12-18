@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import { Image as ExpoImage } from 'expo-image';
-import LogoScreen, { useLogoCover } from '../components/LogoScreen';
+import LogoScreen, { LogoWait, useLogoCover } from '../components/LogoScreen';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
@@ -52,10 +52,11 @@ import GalleryCountLine from '../components/GalleryCountLine';
 import PhotoTile from '../components/PhotoTile';
 import { GRID_GAP, GRID_THUMB_SIZE } from '../lib/photoGrid';
 import { readPhotoOrder, inPhotoOrder, orderWords, type PhotoOrder } from '../lib/photoOrder';
-import { WaitLine } from '../components/WaitLine';
 import { BackArrow } from '../components/NavIcons';
 import { useBackDuringDownload, stopDownloadNow } from '../lib/downloadBack';
+import { photoDateLabel } from '../lib/dateLabel';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT, QUIET_BUTTON, QUIET_BUTTON_FILL } from '../constants/buttons';
+import { ScaledSheet, sz } from '../constants/scale';
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import { reportPerf, perfView } from '../lib/perf'; // ⏱ TEMPORARY — remove before the launch
 
@@ -88,14 +89,8 @@ type ListItem =
 
 // ⭐ 2026-12-02 (the user: "Yes to both"): the YEAR is shown when it is not
 // this year (India time) — "9 Oct 2008"; this year's photos stay "2 Dec".
-function formatDateLabel(iso: string) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const year = (x: Date) => x.toLocaleDateString('en-IN', { year: 'numeric', timeZone: 'Asia/Kolkata' });
-  return d.toLocaleDateString('en-IN', year(d) === year(new Date())
-    ? { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }
-    : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
-}
+// [2026-12-18: moved, unchanged, to the shared lib/dateLabel.ts]
+const formatDateLabel = (iso: string) => (iso ? photoDateLabel(iso) : '');
 
 // The photo tile: since 2026-12-09 the ONE shared tile, components/PhotoTile.tsx
 // ([universal-grid] stage 1). This screen's own Thumb was replaced by it.
@@ -110,7 +105,7 @@ export default function MyPhotosScreen() {
   const photographerOrder = params.photographers === '1';
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { showAlert, alertOverlay, isAlertVisible } = useAlert();
+  const { showAlert, alertOverlay, isAlertVisible, backAlert } = useAlert();
   // Photo permission before a full-screen Download, as on the Event screen (2026-11-08).
   const { requestAppPermission, primingOverlay } = useAppPermission();
   const [permission, requestPermission] = useCameraPermissions();
@@ -170,7 +165,7 @@ export default function MyPhotosScreen() {
   const zipAbortRef = useRef<AbortController | null>(null);
   const zipTaskRef = useRef<{ cancelAsync: () => Promise<void> } | null>(null);
   // Android Back during a bulk download asks "Stop download?" (lib/downloadBack.ts, point 37).
-  useBackDuringDownload(downloadingBulk, isAlertVisible, showAlert, () => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef));
+  const { backDuringDownload, askStopDownload } = useBackDuringDownload(downloadingBulk, isAlertVisible, showAlert, () => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef));
   // The "Missing from download" viewer (components/SkippedPhotosViewer.tsx), opened
   // by View after a ZIP — 2026-12-07, [universal-zip] (a), the user's "Yes".
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
@@ -295,11 +290,14 @@ export default function MyPhotosScreen() {
   // check as Cancel; pressed again it leaves (2026-12-09, the user: "Yes for all 5").
   const backTopNowRef = useRef(backTop);
   backTopNowRef.current = backTop;
+  const backAlertNowRef = useRef(backAlert); // the pop-up open NOW (one pop-up can replace another)
+  backAlertNowRef.current = backAlert;
   useFocusEffect(useCallback(() => {
     if (!downloadMode) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (backTopNowRef.current()) return true; // a pop-up on top closes first (as event.tsx)
-      if (isAlertVisible) return true;
+      if (isAlertVisible) { backAlertNowRef.current(); return true; } // Back = the pop-up's Cancel (this step is asked before the pop-up's own)
+      if (backDuringDownload()) return true; // downloading: ask first (lib/downloadBack.ts)
       void cancelWithCheck();
       return true;
     });
@@ -1216,7 +1214,7 @@ export default function MyPhotosScreen() {
             <BackArrow style={styles.camBackText} />
           </TouchableOpacity>
           <Text style={styles.cameraTitle}>Find My Photos</Text>
-          <View style={{ width: 32 }} />
+          <View style={{ width: sz(32) }} />
         </View>
         <View style={[styles.cameraFooter, { paddingBottom: insets.bottom + 32 }]}>
           <Text style={styles.cameraHint}>
@@ -1240,7 +1238,7 @@ export default function MyPhotosScreen() {
             the event is now searched in one step, so a count would jump. */}
         <Text style={styles.searchingText}>Searching…</Text>
         {searchProgress && searchProgress.found > 0 ? (
-          <Text style={[styles.searchingText, { marginTop: 6 }]}>
+          <Text style={[styles.searchingText, { marginTop: sz(6) }]}>
             {searchProgress.found} found
           </Text>
         ) : null}
@@ -1256,15 +1254,11 @@ export default function MyPhotosScreen() {
   if (mode === 'loading') {
     return (
       <View style={styles.centeredScreen}>
-        {/* Point 49 (d): a way back while it opens (up to 20 s on a weak line). */}
-        <TouchableOpacity
-          style={{ position: 'absolute', top: insets.top + 12, left: 16, zIndex: 10 }}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          onPress={() => { leftOpeningRef.current = true; router.back(); }}
-        >
-          <BackArrow style={styles.backText} />
-        </TouchableOpacity>
-        <WaitLine />
+        {/* The logo with the spinner (2026-12-18, the user: "why can we not have the cover where the
+            MomentsInFrame logo is shown and the spinner underneath the logo" → "Yes"). The Event screen
+            shows the same one before this, so it looks like one screen. Cancel = the way back while it
+            opens (up to 20 s on a weak line; point 49 d — it was a ←). */}
+        <LogoWait onCancel={() => { leftOpeningRef.current = true; router.back(); }} />
         {alertOverlay}
       </View>
     );
@@ -1310,12 +1304,12 @@ export default function MyPhotosScreen() {
               gallery on screen, shown for one gallery too (the user: "Yes" / "Yes for all 3"). */}
           <GalleryCountLine mainCount={photos.length} otherCount={otherPhotos.length} current={currentGallery} />
         </View>
-        <View style={{ width: 32 }} />
+        <View style={{ width: sz(32) }} />
       </View>
 
       {/* B9: photos not searched yet (still being scanned). */}
       {preparing > 0 && (
-        <Text style={[styles.searchingText, { marginHorizontal: 16, marginTop: 8 }]}>
+        <Text style={[styles.searchingText, { marginHorizontal: sz(16), marginTop: sz(8) }]}>
           {preparing} photo{preparing !== 1 ? 's are' : ' is'} still being prepared. {preparing !== 1 ? 'They' : 'It'} will be included the next time you open Find My Photos.
         </Text>
       )}
@@ -1372,7 +1366,7 @@ export default function MyPhotosScreen() {
               extraData={listExtraData}
               onViewableItemsChanged={onViewableItemsChanged}
               viewabilityConfig={VIEWABILITY_CONFIG}
-              contentContainerStyle={{ paddingBottom: 20 }}
+              contentContainerStyle={{ paddingBottom: sz(20) }}
               renderScrollComponent={uiAutoScroll.ScrollComponent} /* 2026-12-09: the UI-thread scroll view (made once) */
               getItemType={(item: ListItem) => item.type} /* 2026-12-09: each row's kind, so the list guesses unseen rows' heights per kind — the real fix for Top stopping short */
               onScroll={e => {
@@ -1392,6 +1386,7 @@ export default function MyPhotosScreen() {
                 if (item.type === 'section_header') {
                   return (
                     <View
+                      collapsable={false} /* Android: never rebuilt when its opacity switches (2026-12-18, as event.tsx) */
                       style={[styles.sectionHeader, pinnedHeaderKey === item.key && { opacity: 0 }]}
                       onLayout={e => { accumulatedHeights.current[item.key] = e.nativeEvent.layout.height; }}
                     >
@@ -1510,7 +1505,7 @@ export default function MyPhotosScreen() {
                   ? (zipBytes ? 'Downloading ZIP' : 'Preparing ZIP')
                   : 'Downloading'}
               </Text>
-              <TouchableOpacity onPress={() => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef)}>
+              <TouchableOpacity onPress={askStopDownload}>
                 <Text style={styles.uploadOverlayCancel}>Cancel</Text>
               </TouchableOpacity>
             </View>
@@ -1524,7 +1519,7 @@ export default function MyPhotosScreen() {
                       ? `Preparing ZIP ${downloadProgress.current} of ${downloadProgress.total}…`
                       : 'Preparing ZIP… this may take a minute'}
                   </Text>
-                  <ActivityIndicator color={Colors.accent} style={{ marginVertical: 8 }} />
+                  <ActivityIndicator color={Colors.accent} style={{ marginVertical: sz(8) }} />
                   <Text style={styles.uploadOverlayPct}>Keep this screen open</Text>
                 </>
               ) : (
@@ -1579,7 +1574,7 @@ export default function MyPhotosScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   // Lightbox busy overlay — copied from app/event.tsx so both match.
   lbDownloadOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 10, justifyContent: 'center', alignItems: 'center', gap: 12 },
   lbDownloadText: { color: Colors.white, fontSize: 14, fontWeight: '500' },
@@ -1701,4 +1696,6 @@ const styles = StyleSheet.create({
   lbFooter: { paddingHorizontal: 16, paddingTop: 10 },
   lbFooterLine1: { fontSize: 13, color: '#ccc', marginBottom: 2 },
   lbFooterLine2: { fontSize: 12, color: '#888' },
-});
+// KEEP as written (2026-12-18, the size rule — constants/scale.ts): photoRow = drag-to-select maths; oval = the selfie crop maths (OVAL_W / OVAL_H);
+// the date row's height must equal the DateCircle; lbImg is screen-width based.
+}, { photoRow: true, oval: true, lbImg: true, dateHeaderText: ['lineHeight'], dateHeaderCircle: true });

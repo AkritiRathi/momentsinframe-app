@@ -25,6 +25,7 @@ import SearchBox from './SearchBox';
 import { Colors } from '../constants/colors';
 import SelectionBar, { SELECTION_BAR_SPACE } from './SelectionBar';
 import ConfirmListCard from './ConfirmListCard';
+import { ScaledSheet } from '../constants/scale';
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-16) — remove after the trip
 
 export type PickerContact = { name: string; phones: string[] };
@@ -251,7 +252,7 @@ export default function ContactMultiPicker({ contacts, allowedPhones, blockedPho
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 0.5, borderBottomColor: '#222' },
   title: { fontSize: 18, fontWeight: '700', color: Colors.white },

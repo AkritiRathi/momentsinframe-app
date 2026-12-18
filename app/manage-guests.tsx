@@ -30,6 +30,7 @@ import { useAlert } from '../lib/useAlert';
 import { PersonLines } from '../components/PersonLines';
 import { sortPeople, shownPersonName } from '../lib/personOrder';
 import PeopleListPage, { usePeopleMarks, MarkButton, markedRowStyle } from '../components/PeopleListPage';
+import { ScaledSheet, sz } from '../constants/scale';
 
 type Guest = {
   name: string;
@@ -58,7 +59,7 @@ export default function ManageGuestsScreen() {
     userMobile: string;
     eventName: string;
   }>();
-  const { showAlert, alertOverlay, isAlertVisible } = useAlert();
+  const { showAlert, alertOverlay, isAlertVisible, backAlert } = useAlert();
 
   const [guests, setGuests] = useState<Guest[]>([]);
   const [totalPhotos, setTotalPhotos] = useState<number | null>(null);
@@ -76,7 +77,7 @@ export default function ManageGuestsScreen() {
   // The page itself (header, search, mark button, bar, card, Discard, × / Back)
   // is the shared components/PeopleListPage.tsx, also used by Allowed Guests.
   const [markKind, setMarkKind] = useState<'block' | 'unblock' | null>(null);
-  const marks = usePeopleMarks(showAlert, markKind === 'unblock' ? 'unblocked' : 'blocked', () => router.back());
+  const marks = usePeopleMarks(showAlert, markKind === 'unblock' ? 'unblocked' : 'blocked', () => router.back(), true);
   // REMOVED badge (2026-11-06): shown only while the event is invite-only.
   const [eventClosed, setEventClosed] = useState(false);
   const [contactMap, setContactMap] = useState<Record<string, string>>({});
@@ -154,10 +155,12 @@ export default function ManageGuestsScreen() {
     setMarkKind(next.length === 0 ? null : kind);
   }
 
-  // Android Back: a pop-up on top handles it itself; otherwise the shared page decides.
+  // Android Back: a pop-up on top = its Cancel (2026-12-18, the user: "Phones back button does nothing
+  // on 'discard your selection'" → "Yes to all": this step is asked before the pop-up's own, so it
+  // must pass Back on to it); otherwise the shared page decides.
   useFocusEffect(useCallback(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (isAlertVisible) return true;
+      if (isAlertVisible) { backAlert(); return true; }
       marks.back();
       return true;
     });
@@ -245,7 +248,7 @@ export default function ManageGuestsScreen() {
         bottomInset={insets.bottom}
       >
         {loading ? (
-          <ActivityIndicator color={Colors.accent} style={{ marginVertical: 20 }} />
+          <ActivityIndicator color={Colors.accent} style={{ marginVertical: sz(20) }} />
         ) : error ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{error}</Text>
@@ -269,7 +272,7 @@ export default function ManageGuestsScreen() {
             })}
             {unknownRow}
             {/* Not shown beside the Unknown User row (2026-12-17, B2 point 13): those people DID join. */}
-            {!unknownRow && <Text style={[styles.emptyText, { marginTop: 12 }]}>No guests have joined this event yet.</Text>}
+            {!unknownRow && <Text style={[styles.emptyText, { marginTop: sz(12) }]}>No guests have joined this event yet.</Text>}
           </>
         ) : shown.length === 0 && !unknownRow ? (
           <Text style={styles.noMatch}>No one matches that search.</Text>
@@ -281,10 +284,10 @@ export default function ManageGuestsScreen() {
             return (
               <TouchableOpacity key={guest.mobile} style={[styles.row, guest.is_blocked && styles.blockedRow]} activeOpacity={0.7}
                 onPress={() => router.push({ pathname: '/guest-uploads', params: { slug: params.slug, adminPhone: params.userMobile || params.adminPhone || '', viewerRole: params.viewerRole, guestMobile: guest.mobile, guestName: guest.name || guest.mobile, guestRole: guest.role, guestContactName: contactMap[guest.mobile] ?? '', eventName: params.eventName ?? '' } })}>
-                <View style={[styles.guestInfo, marks.isMarked(guest.mobile) && markedRowStyle]}>
+                <View collapsable={false} style={[styles.guestInfo, marks.isMarked(guest.mobile) && markedRowStyle]}>
                   <PersonLines name={appName} contactName={contactName} phone={guest.mobile} photoCount={guest.photo_count ?? 0} blocked={guest.is_blocked} removed={eventClosed && guest.is_removed === true} />
                 </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: sz(6) }}>
                   {guest.role === 'coadmin' && <Text style={styles.coadminBadge}>Admin</Text>}
                   {guest.role !== 'organiser' && guest.mobile !== params.userMobile && (params.viewerRole === 'organiser' || guest.role === 'user') && (() => {
                     const kind = guest.is_blocked ? 'unblock' : 'block';
@@ -311,7 +314,7 @@ export default function ManageGuestsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   searchWrap: { paddingHorizontal: 16, paddingTop: 8 },
   search: { backgroundColor: Colors.card, borderWidth: 0.5, borderColor: Colors.cardBorder, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: Colors.white },
   noMatch: { fontSize: 13, color: '#555', paddingHorizontal: 4 },

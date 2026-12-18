@@ -25,6 +25,7 @@ import { WaitCover } from '../../components/WaitLine';
 import { QUICK_WAIT_MS, NO_CONNECTION } from '../../lib/api';
 import AppIcon from '../../components/AppIcons';
 import { POPUP_BUTTON, POPUP_BUTTON_TEXT } from '../../constants/buttons';
+import { ScaledSheet, sz } from '../../constants/scale';
 // ⭐ 2026-12-12 ([thumb-cache-name], the user: "on logout and Delete account
 // only" → "Yes for all"): empty the app's photo store (small + full-screen
 // copies) when the person logs out or deletes the account, so no event photos
@@ -369,7 +370,7 @@ export default function HomeScreen() {
               </TouchableOpacity>
               <TouchableOpacity style={styles.okBtn} onPress={handleDeletePasswordConfirm} disabled={deletingAccount}>
                 {deletingAccount
-                  ? <ActivityIndicator size="small" color="#0F0F0F" />
+                  ? <ActivityIndicator size="small" color="#0F0F0F" style={{ height: sz(18) }} />
                   : <Text style={styles.okBtnText}>Confirm</Text>
                 }
               </TouchableOpacity>
@@ -506,7 +507,7 @@ function describeLoginEnd(at: Date): string {
   return `on ${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]} at ${time}`;
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   loginStrip: { marginTop: 14, backgroundColor: '#1C1C1C', borderRadius: 12, borderWidth: 1, borderColor: Colors.accent, paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
   loginStripText: { flex: 1, fontSize: 14, color: Colors.white, lineHeight: 20 },
   loginStripBtn: { backgroundColor: Colors.accent, borderRadius: 10, paddingVertical: 8, paddingHorizontal: 12 },

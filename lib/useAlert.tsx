@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, BackHandler, Platform } from 
 import { Colors } from '../constants/colors';
 import { noFontPadding } from '../constants/typography';
 import { POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
+import { ScaledSheet, sz } from '../constants/scale';
 import { tripLine } from './tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 
 // ⏱ 2026-12-12 THE TRIP LOG: every pop-up shown and the button tapped — the
@@ -284,7 +285,7 @@ export function useAlert() {
         <View style={alertStyles.card}>
           {/* 2026-12-14 (the user: "Yes to all"): no grey line → the same space under the
               heading as above the buttons in a pop-up that has one. */}
-          <Text style={[alertStyles.title, !config.message && { marginBottom: 16 }]}>{config.title}</Text>
+          <Text style={[alertStyles.title, !config.message && { marginBottom: sz(16) }]}>{config.title}</Text>
           {config.message ? (
             // ⭐ BULLET POINTS (2026-10-30, the user's yes): a message with
             // "• " lines draws each point as the dot + its text in its own
@@ -324,7 +325,7 @@ export function useAlert() {
           <View style={alertStyles.buttons}>
             {config.rowButtons ? (
               <>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', gap: sz(8) }}>
                   {actionBtns.map((btn, i) => {
                     const globalIdx = config.buttons.indexOf(btn);
                     return <View key={i} style={{ flex: 1 }}>{renderBtn(btn, i, globalIdx)}</View>;
@@ -339,7 +340,7 @@ export function useAlert() {
               // ⭐ 2026-12-14 (the user's suggestion → "Yes to all"): TWO buttons side
               // by side — Cancel (or the closing button) on the LEFT, the choice on the
               // RIGHT, same width. A label too long for half the width keeps them stacked.
-              <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flexDirection: 'row', gap: sz(8) }}>
                 {[pair.left, pair.right].map((btn, i) => (
                   <View key={i} style={{ flex: 1 }}>{renderBtn(btn, i, config.buttons.indexOf(btn))}</View>
                 ))}
@@ -360,7 +361,7 @@ export function useAlert() {
   return { showAlert, alertOverlay, isAlertVisible: config !== null, backAlert };
 }
 
-export const alertStyles = StyleSheet.create({
+export const alertStyles = ScaledSheet.create({
   overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.65)', zIndex: 300, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 32 },
   card: { width: '100%', backgroundColor: '#1c1c1e', borderRadius: 16, padding: 24, borderWidth: 0.5, borderColor: '#333' },
   title: { ...noFontPadding, fontSize: 18, fontWeight: '600', color: Colors.white, textAlign: 'center', marginBottom: 8 },

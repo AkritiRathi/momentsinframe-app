@@ -9,6 +9,7 @@ import { PRIVACY_URL, TERMS_URL } from '../../constants/config';
 import { BackArrow } from '../../components/NavIcons';
 import { WaitLine } from '../../components/WaitLine';
 import { fetchTextWithLimit } from '../../lib/api';
+import { ScaledSheet, sz } from '../../constants/scale';
 // ⭐ PRIVACY POLICY / TERMS OF USE INSIDE THE APP (2026-11-07, the user's
 // decision: "Can we make a page for each" — opened from Home and from the
 // sign-in consent line instead of the phone's browser).
@@ -114,10 +115,10 @@ export default function LegalScreen() {
           <TouchableOpacity style={styles.retryBtn} onPress={load}>
             <Text style={styles.retryText}>Try again</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => { Linking.openURL(url).catch(() => setBrowserFailed(true)); }} style={{ marginTop: 14 }}>
+          <TouchableOpacity onPress={() => { Linking.openURL(url).catch(() => setBrowserFailed(true)); }} style={{ marginTop: sz(14) }}>
             <Text style={styles.browserLink}>Open in browser</Text>
           </TouchableOpacity>
-          {browserFailed && <Text style={[styles.failText, { marginTop: 10 }]}>Couldn't open the browser.</Text>}
+          {browserFailed && <Text style={[styles.failText, { marginTop: sz(10) }]}>Couldn't open the browser.</Text>}
         </View>
       ) : !blocks ? (
         <View style={styles.center}><WaitLine /></View>
@@ -141,7 +142,7 @@ export default function LegalScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, borderBottomWidth: 0.5, borderBottomColor: '#222' },
   back: { fontSize: 24, color: Colors.textMuted },

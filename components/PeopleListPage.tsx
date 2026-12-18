@@ -21,6 +21,7 @@ import SearchBox from './SearchBox';
 import SelectionBar, { SELECTION_BAR_SPACE } from './SelectionBar';
 import ConfirmListCard from './ConfirmListCard';
 import type { AlertButton } from '../lib/useAlert';
+import { ScaledSheet } from '../constants/scale';
 
 export type PersonMark = { phone: string; name: string };
 
@@ -30,7 +31,13 @@ type ShowAlert = (title: string, message?: string, buttons?: AlertButton[]) => v
  * The marks of one page. `pastVerb` is the word for the Discard question
  * ("removed", "blocked", "unblocked"); `onClose` leaves the page.
  */
-export function usePeopleMarks(showAlert: ShowAlert, pastVerb: string, onClose: () => void) {
+// ⛔ `leavesScreen` (2026-12-18): true when onClose leaves a whole SCREEN (Manage
+// Guests). The marks are then NOT cleared on Discard — the page is going anyway.
+// Clearing them un-dims the rows in the same step as the screen closes, and on
+// Android that blanked the whole app ("addViewAt … View already has a parent",
+// the Samsung's log 2026-12-18; react-native-screens issue #4677). A panel
+// (Allowed Guests) stays in memory, so there the marks are cleared as before.
+export function usePeopleMarks(showAlert: ShowAlert, pastVerb: string, onClose: () => void, leavesScreen = false) {
   const [marks, setMarks] = useState<PersonMark[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [running, setRunning] = useState(false);
@@ -57,7 +64,7 @@ export function usePeopleMarks(showAlert: ShowAlert, pastVerb: string, onClose: 
     const n = marks.length;
     showAlert('Discard your selection?', `The ${n === 1 ? '1 guest' : `${n} guests`} you marked will not be ${pastVerb}.`, [
       { text: 'Keep selecting', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: () => { setMarks([]); if (thenClose) onClose(); } },
+      { text: 'Discard', style: 'destructive', onPress: () => { if (!(thenClose && leavesScreen)) setMarks([]); if (thenClose) onClose(); } },
     ]);
   }
 
@@ -113,7 +120,8 @@ export function MarkButton({ marked, label, tone, disabled, onPress }: {
   );
 }
 
-/** A marked row's person lines are dimmed (the button stays clear). */
+/** A marked row's person lines are dimmed (the button stays clear). ⛔ The box that takes this
+ *  style needs collapsable={false}: Android must not rebuild it when the dimming switches. */
 export const markedRowStyle: ViewStyle = { opacity: 0.45 };
 
 type Props = {
@@ -179,7 +187,7 @@ export default function PeopleListPage(p: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16, borderBottomWidth: 0.5, borderBottomColor: '#222' },
   title: { fontSize: 18, fontWeight: '700', color: Colors.white, flex: 1 },
   close: { fontSize: 28, color: Colors.textMuted, paddingHorizontal: 4 },

@@ -10,6 +10,7 @@
 // Find my photos to have the scrolling feature").
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Colors } from '../constants/colors';
+import { ScaledSheet } from '../constants/scale';
 
 export type SelectBarAction = {
   label: string;
@@ -57,7 +58,7 @@ export default function SelectBar({ count, allSelected, onSelectAll, onCancel, a
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   // The Event screen's select bar styles, moved here (2026-12-09).
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, backgroundColor: Colors.background, gap: 8 },
   count: { fontSize: 22, fontWeight: '500', color: Colors.white, lineHeight: 24 },

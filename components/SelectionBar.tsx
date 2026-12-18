@@ -10,6 +10,7 @@
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../constants/colors';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
+import { ScaledSheet } from '../constants/scale';
 
 type Props = {
   names: string[];            // newest first
@@ -43,7 +44,7 @@ export default function SelectionBar({ names, actionLabel, onCancel, onAction, d
 /** Space the list must leave at its end so its last rows are never under the bar. */
 export const SELECTION_BAR_SPACE = 180; // the bar (~120) + an iPhone home bar, with room to spare (review fix 2026-12-17)
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   bar: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, backgroundColor: Colors.background, borderTopWidth: 0.5, borderTopColor: '#222' },
   selLine: { fontSize: 12, color: Colors.textMuted, lineHeight: 17, marginBottom: 10 },
   selNames: { color: Colors.white, fontWeight: '700' },

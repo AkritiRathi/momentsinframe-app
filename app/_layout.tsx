@@ -1,9 +1,10 @@
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Dimensions, Image, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import OfflineBanner from '../components/OfflineBanner';
+import { LogoBox } from '../components/LogoScreen';
 import { Colors } from '../constants/colors';
 import * as SplashScreen from 'expo-splash-screen';
 import { getUserProfile } from '../lib/storage';
@@ -11,6 +12,7 @@ import * as Updates from 'expo-updates';
 import { tripScreen, tripLine, tripError, installTripErrorHandler } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12) — remove after the trip
 import type { ErrorBoundaryProps } from 'expo-router';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT } from '../constants/buttons';
+import { ScaledSheet } from '../constants/scale';
 import { perfView } from '../lib/perf'; // ⏱ TRIP LOG fix 3 — remove after the trip
 
 // ⏱ 2026-12-12 THE TRIP LOG — how long the app takes to OPEN (the user: "On
@@ -170,9 +172,7 @@ export default function RootLayout() {
     return (
       <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <View style={styles.splash}>
-          <Image source={require('../assets/feature_graphic.png')} style={styles.featureGraphic} resizeMode="contain" />
-
+        <LogoBox>
           {updateStage === 'checking' && (
             <ActivityIndicator color="#F5C842" style={styles.spinner} />
           )}
@@ -195,7 +195,7 @@ export default function RootLayout() {
               </TouchableOpacity>
             </View>
           )}
-        </View>
+        </LogoBox>
       </SafeAreaProvider>
       </GestureHandlerRootView>
     );
@@ -228,19 +228,7 @@ export default function RootLayout() {
   );
 }
 
-const styles = StyleSheet.create({
-  splash: {
-    flex: 1,
-    backgroundColor: '#000000',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Platform.OS === 'android' ? 16 : 32,
-  },
-  featureGraphic: {
-    width: Dimensions.get('window').width * 0.8,
-    height: (Dimensions.get('window').width * 0.8) / 2.05,
-    marginBottom: 40,
-  },
+const styles = ScaledSheet.create({
   spinner: {
     marginTop: 8,
   },

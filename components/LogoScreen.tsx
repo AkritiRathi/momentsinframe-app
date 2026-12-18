@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { ActivityIndicator, Dimensions, Image, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
+import { Colors } from '../constants/colors';
+import { ScaledSheet } from '../constants/scale';
+import { SLOW_AFTER_MS, SLOW_TEXT } from './WaitLine';
 
 // ⭐ THE APP'S LOGO SCREEN, drawn by the app (2026-12-04, the user: "Instead of
 // the black screen can we show the screen where the app logo is there - the one
@@ -13,6 +19,50 @@ export default function LogoScreen() {
   return (
     <View style={styles.cover}>
       <ExpoImage source={require('../assets/splash-screen.png')} style={StyleSheet.absoluteFill} contentFit="cover" />
+    </View>
+  );
+}
+
+/**
+ * ⭐ THE LOGO WITH SOMETHING UNDER IT — ONE place (2026-12-18). The screen the app opens
+ * with (app/_layout.tsx: the spinner, then "Update Available") and the wait before Find
+ * My Photos (LogoWait below) are this same piece, so they always look alike.
+ */
+export function LogoBox({ children }: { children?: ReactNode }) {
+  return (
+    <View style={logoStyles.box}>
+      <Image source={require('../assets/feature_graphic.png')} style={logoStyles.graphic} resizeMode="contain" />
+      {children}
+    </View>
+  );
+}
+
+/**
+ * ⭐ A WAIT BEHIND THE LOGO (2026-12-18, the user: "why can we not have the cover where
+ * the MomentsInFrame logo is shown and the spinner underneath the logo" → "Yes"). Find My
+ * Photos: over the Event screen while it asks "is it ready?", then the screen's own
+ * opening — the same picture, so the Event screen never flashes in between.
+ * After 5 s: "Slow connection — still trying…" and Cancel (components/WaitLine.tsx).
+ * They sit in their own place near the bottom, so the logo never moves.
+ */
+export function LogoWait({ onCancel }: { onCancel: () => void }) {
+  const [slow, setSlow] = useState(false);
+  const insets = useSafeAreaInsets();
+  useEffect(() => {
+    const id = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(id);
+  }, []);
+  return (
+    <View style={logoStyles.wait}>
+      <LogoBox><ActivityIndicator color={Colors.accent} style={logoStyles.spinner} /></LogoBox>
+      {slow && (
+        <View style={[logoStyles.slowBox, { bottom: insets.bottom + 90 }]}>
+          <Text style={logoStyles.slow}>{SLOW_TEXT}</Text>
+          <TouchableOpacity onPress={onCancel} style={logoStyles.cancel}>
+            <Text style={logoStyles.cancelText}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 }
@@ -38,6 +88,19 @@ export function useLogoCover(): [boolean, () => void] {
   };
   return [cover, show];
 }
+
+const LOGO_W = Dimensions.get('window').width * 0.8;
+const logoStyles = ScaledSheet.create({
+  wait: { ...StyleSheet.absoluteFillObject, zIndex: 50 },
+  box: { flex: 1, backgroundColor: '#000000', alignItems: 'center', justifyContent: 'center', paddingHorizontal: Platform.OS === 'android' ? 16 : 32 },
+  graphic: { width: LOGO_W, height: LOGO_W / 2.05, marginBottom: 40 },
+  spinner: { marginTop: 8 },
+  slowBox: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  slow: { fontSize: 13, color: Colors.textMuted },
+  cancel: { marginTop: 18, borderWidth: 1.5, paddingHorizontal: 28, ...POPUP_BUTTON, ...QUIET_BUTTON },
+  cancelText: { color: '#999', ...POPUP_BUTTON_TEXT },
+  // KEEP as written: the logo is screen-width based (constants/scale.ts).
+}, { graphic: true });
 
 const styles = StyleSheet.create({
   cover: { ...StyleSheet.absoluteFillObject, zIndex: 300, backgroundColor: '#000000' },

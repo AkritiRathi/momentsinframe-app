@@ -8,7 +8,7 @@ import PhotoActionRow from '../components/PhotoActionRow';
 import { FlashList } from '@shopify/flash-list';
 // ⏸ DEAD 2026-12-09 — review after 2027-02-09; delete ONLY after the user confirms (unused since [universal-grid] stage 1, the shared photo tile):
 // import { Image as ExpoImage } from 'expo-image';
-import LogoScreen, { useLogoCover } from '../components/LogoScreen';
+import LogoScreen, { LogoWait, useLogoCover } from '../components/LogoScreen';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -39,7 +39,7 @@ import {
   deleteServerNotification, deleteAllServerNotifications, ServerNotification,
   checkAdminStatus, findMyPhotos, findMyPhotosReady, TRY_AGAIN_SOON, NO_CONNECTION,
 } from '../lib/api';
-import { WaitLine, WaitCover } from '../components/WaitLine';
+import { WaitLine } from '../components/WaitLine';
 import { chooseZip } from '../lib/zipChoice';
 import { eventEndText, indiaTimeText } from '../lib/eventEndDate';
 import { downloadZips } from '../lib/zipDownload';
@@ -86,8 +86,10 @@ import { tripLine, failWord } from '../lib/tripLog'; // ⏱ TRIP LOG (2026-12-12
 import AppSwitch from '../components/AppSwitch';
 import AppIcon from '../components/AppIcons';
 import { useBackDuringDownload, stopDownloadNow } from '../lib/downloadBack';
+import { photoDateLabel } from '../lib/dateLabel';
 import ButtonRow from '../components/ButtonRow';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT, POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON, QUIET_BUTTON_LIGHT } from '../constants/buttons';
+import { ScaledSheet, sz } from '../constants/scale';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 // The grid size: the ONE shared place since 2026-12-09 (lib/photoGrid.ts) — the same numbers this screen always used.
@@ -339,7 +341,7 @@ function SectionHeader({ section, items, selectMode, deleteMode, selected, onGro
     <View style={styles.sectionBlock}>
       <View style={styles.sectionHeader}>
         <View style={styles.sectionTitleRow}>
-          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: sz(8) }}>
             <Text style={styles.sectionTitle}>{label}</Text>
             <Text style={styles.sectionCount}>{items.length}</Text>
             {!myUploadsFilter && newCount != null && newCount > 0 && (
@@ -1217,6 +1219,8 @@ export default function EventScreen() {
 
   // Background upload by date
   const [bgUploading, setBgUploading] = useState(false);
+  const bgUploadingNowRef = useRef(false); // the value NOW, for a pop-up answered later (askCancelUpload)
+  bgUploadingNowRef.current = bgUploading;
   // 2026-11-10 (the user's "Yes"): a "Preparing…" cover from the tap on an
   // upload choice until the next thing appears (picker / "Start upload?" /
   // the Upload by date box), so the screen cannot be tapped while the phone
@@ -1361,7 +1365,7 @@ export default function EventScreen() {
 
   const [downloadingBulk, setDownloadingBulk] = useState(false);
   // Android Back during a bulk download asks "Stop download?" (lib/downloadBack.ts, point 37).
-  useBackDuringDownload(downloadingBulk, isAlertVisible, showAlert, () => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef));
+  const { backDuringDownload, askStopDownload } = useBackDuringDownload(downloadingBulk, isAlertVisible, showAlert, () => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef));
   const [downloadMode, setDownloadMode] = useState<'jpg' | 'zip'>('jpg');
   const [downloadProgress, setDownloadProgress] = useState({ current: 0, total: 0 });
   // ZIP only. null while the server is still building it — there is no
@@ -1487,6 +1491,16 @@ export default function EventScreen() {
     setHasUnread(false);
   }
 
+  // ⭐ "Cancel upload?" — ONE question for Back, ← and the upload box's Cancel (2026-12-18, the
+  // user: "Yes to all"; the box's Cancel used to stop at once). ⛔ What "Stop Upload" does is
+  // unchanged. If the upload has finished meanwhile, it does nothing.
+  function askCancelUpload() {
+    showAlert('Cancel upload?', 'Photos uploaded so far will be saved.', [
+      { text: 'Stop Upload', style: 'destructive', onPress: () => { if (!bgUploadingNowRef.current) return; bgUploadCancelledRef.current = true; _bgCancelled = true; setBgCancelRequested(true); } },
+      { text: 'Keep Uploading', style: 'cancel' },
+    ]);
+  }
+
   // Point 41: Find My Photos — is it ready? One check at a time; Cancel ignores a late answer.
   async function openFindMyPhotos() {
     if (fmpChecking) return;
@@ -1494,8 +1508,12 @@ export default function EventScreen() {
     setFmpChecking(true);
     let readiness: { ready: boolean; error?: string; noConnection?: boolean };
     try { readiness = await findMyPhotosReady(slug); }
-    finally { if (fmpCheckRef.current === myCheck) setFmpChecking(false); }
+    catch (e) { if (fmpCheckRef.current === myCheck) setFmpChecking(false); throw e; }
     if (fmpCheckRef.current !== myCheck) return; // Cancel pressed meanwhile
+    // ⭐ 2026-12-18 (the user: "The event screen is shown for a moment and then the find my photos
+    // open. This is not correct."): the logo goes away here only when Find My Photos does NOT open.
+    // When it does, it stays until that screen is in front (the effect below takes it away then).
+    if (readiness.noConnection || !readiness.ready) setFmpChecking(false);
     // No connection at all: say so here, don't open a screen that cannot work (2026-12-18).
     if (readiness.noConnection) { showAlert("Couldn't connect", NO_CONNECTION); return; }
     if (!readiness.ready) {
@@ -1512,7 +1530,17 @@ export default function EventScreen() {
       // photographer's order, no date headings.
       photographers: photographersPhotos ? '1' : '0',
     }});
+    // Never stuck: should the new screen not come, the logo goes by itself.
+    setTimeout(() => { if (fmpCheckRef.current === myCheck) setFmpChecking(false); }, 4000);
   }
+  // The logo is taken away BEHIND the new screen, a moment after it is in front (on the iPhone the
+  // screen change waits until My Settings has slid away), and at once when coming back here.
+  const fmpCoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useFocusEffect(useCallback(() => {
+    if (fmpCoverTimer.current) { clearTimeout(fmpCoverTimer.current); fmpCoverTimer.current = null; }
+    setFmpChecking(false);
+    return () => { fmpCoverTimer.current = setTimeout(() => setFmpChecking(false), 1500); };
+  }, []));
 
   useEffect(() => {
     getEventUserId().then(id => { if (id) setEventUserId(id); });
@@ -1625,22 +1653,13 @@ export default function EventScreen() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (backTopRef.current()) return true;
       if (isAlertVisible) return true;
+      if (backDuringDownload()) return true; // downloading: ask first (lib/downloadBack.ts)
       // Point 41: Back on the Find My Photos check = its Cancel.
       if (fmpChecking) { fmpCheckRef.current++; setFmpChecking(false); return true; }
       // The "failed to upload" box is a panel, not a pop-up: Back closes it first
       // (2026-12-17, point 36; it used to close the app).
       if (failedViewerVisible) { setFailedViewerVisible(false); return true; }
-      if (bgUploading) {
-        showAlert(
-          'Cancel upload?',
-          'Photos uploaded so far will be saved.',
-          [
-            { text: 'Stop Upload', style: 'destructive', onPress: () => { bgUploadCancelledRef.current = true; _bgCancelled = true; setBgCancelRequested(true); } },
-            { text: 'Keep Uploading', style: 'cancel' },
-          ]
-        );
-        return true;
-      }
+      if (bgUploading) { askCancelUpload(); return true; }
       if (selectMode || deleteMode) {
         cancelSelectMode();
         return true;
@@ -2938,6 +2957,10 @@ export default function EventScreen() {
     setPhotoSelectLoading(false);
   }
 
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !showPhotoSelectModal) return;
+    return () => StatusBar.setBarStyle('light-content'); // the page closed, or this screen went away
+  }, [showPhotoSelectModal]);
   async function openPhotoSelectModal(date: Date) {
     setPhotoSelectDate(date);
     setDeselectedPhotoIds(new Set());
@@ -2947,6 +2970,10 @@ export default function EventScreen() {
     setIncludeWhatsapp(false);           // off every time the screen opens
     setHasWhatsappAlbum(false);
     setPhotoSelectLoading(true);
+    // ⭐ ANDROID: the dark clock is set BEFORE the white page opens — the page copies the clock's
+    // colour from the screen behind it at the moment it opens (2026-12-18; set from inside the page
+    // it came too late: white on white). The effect below puts the light clock back.
+    if (Platform.OS === 'android') StatusBar.setBarStyle('dark-content');
     setShowPhotoSelectModal(true);
 
     // Decide whether the switch is worth showing at all, before the grid
@@ -3365,13 +3392,9 @@ export default function EventScreen() {
     // ⭐ 2026-12-02 (the user: "Yes to both"): the YEAR is shown when it is not
     // this year (India time) — "9 Oct 2008"; this year's photos stay "2 Dec".
     // Without it, 9 Oct 2008 and 9 Oct 2010 both read "9 Oct". India time as before.
-    function formatDateLabel(takenAt: string): string {
-      const d = new Date(takenAt);
-      const year = (x: Date) => x.toLocaleDateString('en-IN', { year: 'numeric', timeZone: 'Asia/Kolkata' });
-      return d.toLocaleDateString('en-IN', year(d) === year(new Date())
-        ? { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }
-        : { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
-    }
+    // [2026-12-18: moved, unchanged, to the shared lib/dateLabel.ts, which remembers each
+    // answer — this list is built again at every switch of select mode.]
+    const formatDateLabel = photoDateLabel;
 
     if (orderedMain.length > 0) {
       items.push({ type: 'section_header', section: 'main', key: 'header_main' });
@@ -3692,15 +3715,9 @@ export default function EventScreen() {
         return (
           <View style={styles.eventHeader}>
             <View style={styles.eventHeaderTopRow}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, marginRight: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: sz(8), flexShrink: 1, marginRight: sz(12) }}>
               <TouchableOpacity style={styles.backBtn} onPress={() => {
-                if (bgUploading) {
-                  showAlert('Cancel upload?', 'Photos uploaded so far will be saved.', [
-                    { text: 'Stop Upload', style: 'destructive', onPress: () => { bgUploadCancelledRef.current = true; _bgCancelled = true; setBgCancelRequested(true); } },
-                    { text: 'Keep Uploading', style: 'cancel' },
-                  ]);
-                  return;
-                }
+                if (bgUploading) { askCancelUpload(); return; }
                 // While selecting, ← cancels select mode first (2026-12-09, the user: "Yes for all 5").
                 if (selectMode || deleteMode) { void cancelSelectMode(); return; }
                 clearLastEvent();
@@ -3786,13 +3803,13 @@ export default function EventScreen() {
       case 'upload_card':
         if (bgUploading) {
           return (
-            <View style={[styles.uploadOverlayCard, { marginHorizontal: 16, marginBottom: 12, width: undefined }]}>
+            <View style={[styles.uploadOverlayCard, { marginHorizontal: sz(16), marginBottom: sz(12), width: undefined }]}>
               <View style={styles.uploadOverlayHeader}>
                 <Text style={styles.uploadOverlayTitle}>
                   {bgUploadProgress.total === 0 ? 'Scanning gallery…' : 'Uploading photos'}
                 </Text>
                 {!bgCancelRequested ? (
-                  <TouchableOpacity onPress={() => { bgUploadCancelledRef.current = true; _bgCancelled = true; setBgCancelRequested(true); }}>
+                  <TouchableOpacity onPress={askCancelUpload}>
                     <Text style={styles.uploadOverlayCancel}>Cancel</Text>
                   </TouchableOpacity>
                 ) : (
@@ -3957,7 +3974,7 @@ export default function EventScreen() {
             <View style={styles.empty}>
               <Text style={styles.emptyText}>Couldn't load photos.</Text>
               <Text style={styles.emptySub}>Check your connection.</Text>
-              <TouchableOpacity onPress={() => loadPhotos(true)} style={{ marginTop: 14 }}>
+              <TouchableOpacity onPress={() => loadPhotos(true)} style={{ marginTop: sz(14) }}>
                 <Text style={[styles.emptySub, { color: Colors.accent, fontWeight: '700' }]}>Try again</Text>
               </TouchableOpacity>
             </View>
@@ -4088,7 +4105,7 @@ export default function EventScreen() {
               {/* ⛔ All three, in this order. The flag alone was the bug:
                   it is only read between parts, so during a part it did
                   nothing and on the last part nothing at all. */}
-              <TouchableOpacity onPress={() => stopDownloadNow(downloadCancelledRef, zipAbortRef, zipTaskRef)}>
+              <TouchableOpacity onPress={askStopDownload}>
                 <Text style={styles.uploadOverlayCancel}>Cancel</Text>
               </TouchableOpacity>
             </View>
@@ -4102,7 +4119,7 @@ export default function EventScreen() {
                       ? `Preparing ZIP ${downloadProgress.current} of ${downloadProgress.total}…`
                       : 'Preparing ZIP… this may take a minute'}
                   </Text>
-                  <ActivityIndicator color={Colors.accent} style={{ marginVertical: 8 }} />
+                  <ActivityIndicator color={Colors.accent} style={{ marginVertical: sz(8) }} />
                   <Text style={styles.uploadOverlayPct}>Keep this screen open</Text>
                 </>
               ) : (
@@ -4351,7 +4368,7 @@ export default function EventScreen() {
             onContentSizeChange={(_w: number, h: number) => { contentHeightRef.current = h; }}
             scrollEventThrottle={16}
             maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-            contentContainerStyle={{ paddingBottom: 48 }}
+            contentContainerStyle={{ paddingBottom: sz(48) }}
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
@@ -4461,7 +4478,7 @@ export default function EventScreen() {
 
       {!lightboxVisible && reviewOverlay}
       {/* Point 41: the Find My Photos check — drawn on the screen (not a Modal), Cancel stops waiting. */}
-      {fmpChecking && <WaitCover onCancel={() => { fmpCheckRef.current++; setFmpChecking(false); }} />}
+      {fmpChecking && <LogoWait onCancel={() => { fmpCheckRef.current++; setFmpChecking(false); }} />}
       {alertOverlay}
       {logoCover && <LogoScreen />}
 
@@ -4527,6 +4544,10 @@ export default function EventScreen() {
         const deselectedShowing = photoSelectAssets.reduce(
           (n, a) => n + (deselectedPhotoIds.has(a.id) ? 1 : 0), 0);
         const selectedCount = photoSelectAssets.length - deselectedShowing;
+        // ⭐ ANDROID WITH THE THREE BUTTONS: black behind them, as on every other screen (2026-12-18).
+        // React Native itself shades the buttons of a page drawn behind them (WindowUtil.kt), which on
+        // white is a grey band; on black it cannot be seen. Swipe navigation (a thin bar) has no shade.
+        const blackUnderButtons = Platform.OS === 'android' && insets.bottom >= 40;
         const dateLabel = photoSelectDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
         return (
           <Modal animationType="slide" onRequestClose={() => setShowPhotoSelectModal(false)}
@@ -4535,11 +4556,10 @@ export default function EventScreen() {
             // at the bottom (the footer already keeps the Upload button above the bar).
             statusBarTranslucent={Platform.OS === 'android'}
             navigationBarTranslucent={Platform.OS === 'android'}>
-            {/* Android: dark clock + battery on this white page (they were white on white). */}
-            {Platform.OS === 'android' && <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent />}
             <View style={styles.photoSelectContainer}>
-              {/* Android: the page now starts under the clock bar, so the header moves down by its height and stays where it was. */}
-              <View style={[styles.photoSelectHeader, Platform.OS === 'android' && { paddingTop: 56 + insets.top }]}>
+              {/* Android: just under the clock, as on the iPhone (2026-12-18; it was 56 + the clock bar — 56 already
+                  stands for the iPhone's notch, so the header sat far too low). */}
+              <View style={[styles.photoSelectHeader, Platform.OS === 'android' && { paddingTop: insets.top + 12 }]}>
                 <TouchableOpacity onPress={() => setShowPhotoSelectModal(false)} style={styles.photoSelectCancel}>
                   <Text style={styles.photoSelectCancelText}>Cancel</Text>
                 </TouchableOpacity>
@@ -4549,7 +4569,7 @@ export default function EventScreen() {
                     {photoSelectLoading ? 'Loading…' : `${selectedCount} of ${photoSelectAssets.length} selected`}
                   </Text>
                 </View>
-                <View style={{ width: 70 }} />
+                <View style={{ width: sz(70) }} />
               </View>
 
               {/* Shown on Android too since 2026-12-14 (the user: "Yes for
@@ -4612,7 +4632,7 @@ export default function EventScreen() {
                 />
               )}
 
-              <View style={[styles.photoSelectFooter, { paddingBottom: Math.max(insets.bottom + 16, 36) }]}>
+              <View style={[styles.photoSelectFooter, { paddingBottom: blackUnderButtons ? 16 : Math.max(insets.bottom + 16, 36) }]}>
                 <TouchableOpacity
                   style={[styles.photoSelectUploadBtn, selectedCount === 0 && styles.photoSelectUploadBtnDisabled]}
                   disabled={selectedCount === 0 || photoSelectLoading}
@@ -4626,6 +4646,7 @@ export default function EventScreen() {
                   </Text>
                 </TouchableOpacity>
               </View>
+              {blackUnderButtons && <View style={{ height: insets.bottom, backgroundColor: '#000' }} />}
             </View>
           </Modal>
         );
@@ -4689,7 +4710,7 @@ export default function EventScreen() {
                   else showAlert("Couldn't clear", 'Please check your connection and try again.');
                 }
                 setHasUnread(false);
-              }} style={{ marginRight: 12 }}>
+              }} style={{ marginRight: sz(12) }}>
                 <Text style={styles.notifClearAll}>Clear all</Text>
               </TouchableOpacity>
             )}
@@ -4715,7 +4736,7 @@ export default function EventScreen() {
                 ...notifications.map(item => ({ kind: 'upload' as const, key: `u_${item.id}`, at: new Date(item.timestamp).getTime(), item })),
               ].sort((x, y) => y.at - x.at)}
               keyExtractor={row => row.key}
-              contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: insets.bottom + 16 }}
+              contentContainerStyle={{ padding: sz(16), gap: sz(12), paddingBottom: insets.bottom + 16 }}
               renderItem={({ item: row }) => {
                 if (row.kind === 'server') {
                   const n = row.n;
@@ -4723,7 +4744,7 @@ export default function EventScreen() {
                     <Swipeable
                       renderRightActions={() => (
                         <TouchableOpacity
-                          style={{ backgroundColor: Colors.danger, justifyContent: 'center', alignItems: 'center', width: 80, borderRadius: 12, marginLeft: 8 }}
+                          style={{ backgroundColor: Colors.danger, justifyContent: 'center', alignItems: 'center', width: sz(80), borderRadius: sz(12), marginLeft: sz(8) }}
                           onPress={async () => {
                             tripLine({ kind: 'button', op: 'bell-swipe-delete', scr: 'event' }); // ⏱ TRIP LOG 2026-12-14 (the user: "Yes to all")
                             if (userMobile && !(await deleteServerNotification(n.id, slug))) {
@@ -4733,14 +4754,14 @@ export default function EventScreen() {
                             setServerNotifications(prev => prev.filter(x => x.id !== n.id));
                           }}
                         >
-                          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>Delete</Text>
+                          <Text style={{ color: '#fff', fontWeight: '700', fontSize: sz(13) }}>Delete</Text>
                         </TouchableOpacity>
                       )}
                     >
-                      <View style={{ backgroundColor: '#1C1C1C', borderRadius: 12, padding: 14, borderLeftWidth: 3, borderLeftColor: '#F5C842' }}>
+                      <View style={{ backgroundColor: '#1C1C1C', borderRadius: sz(12), padding: sz(14), borderLeftWidth: 3, borderLeftColor: '#F5C842' }}>
                         <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
                           {/* Left-aligned (2026-12-07, the user: "The justified text is not looking nice" → "Yes"; was justified earlier the same day). */}
-                          <Text style={{ color: '#fff', fontSize: 14, fontWeight: '600', marginBottom: 4, flex: 1, textAlign: 'left' }}>{n.message}</Text>
+                          <Text style={{ color: '#fff', fontSize: sz(14), fontWeight: '600', marginBottom: sz(4), flex: 1, textAlign: 'left' }}>{n.message}</Text>
                           <TouchableOpacity onPress={async () => {
                             tripLine({ kind: 'button', op: 'bell-x-delete', scr: 'event' }); // ⏱ TRIP LOG 2026-12-14 (the user: "Yes to all")
                             if (userMobile && !(await deleteServerNotification(n.id, slug))) {
@@ -4748,11 +4769,11 @@ export default function EventScreen() {
                               return;
                             }
                             setServerNotifications(prev => prev.filter(x => x.id !== n.id));
-                          }} style={{ marginLeft: 8, paddingLeft: 16 }}>
+                          }} style={{ marginLeft: sz(8), paddingLeft: sz(16) }}>
                             <Text style={styles.skippedClose}>×</Text>
                           </TouchableOpacity>
                         </View>
-                        <Text style={{ color: '#888780', fontSize: 12, marginBottom: n.photo_id || isReportNotice(n.type) ? 10 : 0 }}>{indiaTimeText(n.created_at)}</Text>
+                        <Text style={{ color: '#888780', fontSize: sz(12), marginBottom: n.photo_id || isReportNotice(n.type) ? 10 : 0 }}>{indiaTimeText(n.created_at)}</Text>
                         {/* ⭐ Report notifications (2026-11-30): their own link, never
                             "View photos" (its viewer says "Higher quality version
                             saved"). Greyed when the ⚙️ menu is off too (S3). */}
@@ -4849,7 +4870,7 @@ export default function EventScreen() {
                   <Swipeable
                     renderRightActions={() => (
                       <TouchableOpacity
-                        style={{ backgroundColor: Colors.danger, justifyContent: 'center', alignItems: 'center', width: 80, borderRadius: 12, marginLeft: 8 }}
+                        style={{ backgroundColor: Colors.danger, justifyContent: 'center', alignItems: 'center', width: sz(80), borderRadius: sz(12), marginLeft: sz(8) }}
                         onPress={async () => {
                           tripLine({ kind: 'button', op: 'bell-swipe-delete', scr: 'event' }); // ⏱ TRIP LOG 2026-12-14 (the user: "Yes to all")
                           await deleteUploadNotification(slug, item.id);
@@ -4857,7 +4878,7 @@ export default function EventScreen() {
                           setNotifications(updated);
                         }}
                       >
-                        <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>Delete</Text>
+                        <Text style={{ color: '#fff', fontWeight: '700', fontSize: sz(13) }}>Delete</Text>
                       </TouchableOpacity>
                     )}
                   >
@@ -4984,7 +5005,7 @@ export default function EventScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
 
   // Event header
@@ -5274,4 +5295,10 @@ const styles = StyleSheet.create({
   datePickerConfirmBtn: { flex: 1, backgroundColor: Colors.accent, borderRadius: 12, paddingVertical: 14, alignItems: 'center', borderColor: Colors.accent, ...POPUP_BUTTON },
   datePickerConfirmText: { fontSize: 15, fontWeight: '700', color: Colors.background, ...POPUP_BUTTON_TEXT },
 
+// KEEP as written (2026-12-18, the size rule — constants/scale.ts): photoRow = drag-to-select maths (THUMB_SIZE + GAP); the date row's height must equal
+// the DateCircle (lineHeight 24 = 20 + 2 + 2, else ↑ Top stops short on Android); screen-width sizes; the
+// Upload-by-date header's 56 stands in for the notch.
+}, {
+  photoRow: true, failedThumb: true, lbImg: true, skippedThumb: true, skippedThumbPlaceholder: true,
+  dateHeaderText: ['lineHeight'], dateHeaderCircle: true, photoSelectHeader: ['paddingTop'],
 });

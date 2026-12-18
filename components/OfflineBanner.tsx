@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text } from 'react-native';
+import { Animated, Platform, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Network from 'expo-network';
+import { ScaledSheet } from '../constants/scale';
 
 export default function OfflineBanner() {
   const [offline, setOffline] = useState(false);
@@ -20,13 +21,22 @@ export default function OfflineBanner() {
       setOffline(!state.isConnected || !state.isInternetReachable);
     }
 
+    // ⭐ ASK AGAIN A MOMENT LATER (2026-12-18, the user on the Samsung: "No strip shown";
+    // it showed only when the app was opened offline). When a connection drops, Android
+    // sends one message, and what it says about the connection at that instant can still
+    // be the old one — so the strip never came. Two more looks settle it. Android only: the
+    // iPhone's message already carries the new state (rule D58).
+    let timers: ReturnType<typeof setTimeout>[] = [];
     const unsub = Network.addNetworkStateListener((state) => {
       setOffline(!state.isConnected || !state.isInternetReachable);
+      if (Platform.OS !== 'android') return;
+      timers.forEach(clearTimeout);
+      timers = [1000, 4000].map(ms => setTimeout(() => { checkConnection().catch(() => {}); }, ms));
     });
 
-    checkConnection();
+    checkConnection().catch(() => {});
 
-    return () => unsub.remove();
+    return () => { unsub.remove(); timers.forEach(clearTimeout); };
   }, []);
 
   useEffect(() => {
@@ -53,7 +63,7 @@ export default function OfflineBanner() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   banner: {
     position: 'absolute',
     left: 0,

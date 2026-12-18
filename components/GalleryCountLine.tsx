@@ -8,6 +8,7 @@
 // if in 1 or both gallery"). Guest Uploads' look, moved here unchanged.
 import { Text, StyleSheet } from 'react-native';
 import { Colors } from '../constants/colors';
+import { ScaledSheet } from '../constants/scale';
 
 export default function GalleryCountLine({ mainCount, otherCount, current }: {
   mainCount: number;
@@ -29,7 +30,7 @@ export default function GalleryCountLine({ mainCount, otherCount, current }: {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   // Guest Uploads' styles (guestMetaSub + galleryLineLit), moved here word for word.
   line: { fontSize: 12, color: '#666', textAlign: 'center', marginTop: 2 },
   lit: { color: Colors.accent, fontWeight: '600' },

@@ -6,6 +6,7 @@
 // + Cancel: the real cause was the list guessing the heights of rows it had not
 // drawn yet; fixed at the root by giving FlashList each row's kind, getItemType.)
 import { TouchableOpacity, Text, StyleSheet } from 'react-native';
+import { ScaledSheet } from '../constants/scale';
 import { tripLine } from '../lib/tripLog'; // ⏱ TRIP LOG 2026-12-14 — remove after the trip
 
 export default function ScrollTopButton({ visible, bottom, onPress }: {
@@ -22,7 +23,7 @@ export default function ScrollTopButton({ visible, bottom, onPress }: {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   // The Event screen's styles, moved here word for word (2026-12-09).
   btn: { position: 'absolute', alignSelf: 'center', zIndex: 15, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 20, paddingVertical: 8, paddingHorizontal: 16, alignItems: 'center' },
   text: { color: '#fff', fontSize: 13, fontWeight: '600' },

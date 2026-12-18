@@ -14,6 +14,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, StyleProp, ViewStyle } from 'react-native';
 import { Colors } from '../constants/colors';
 import { Typography } from '../constants/typography';
+import { ScaledSheet } from '../constants/scale';
 
 type Btn = { label: string; onPress: () => void; disabled?: boolean; dim?: boolean };
 
@@ -45,7 +46,7 @@ export default function PhotoActionRow({ left, leftKind = 'danger', right, style
   );
 }
 
-const s = StyleSheet.create({
+const s = ScaledSheet.create({
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8 },
   outlineBtn: { backgroundColor: 'transparent', borderWidth: 1.5, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 8 },
   // Same 1.5 border as the outlined button (in its own gold), so both are the

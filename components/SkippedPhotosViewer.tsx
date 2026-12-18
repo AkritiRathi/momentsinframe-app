@@ -3,6 +3,7 @@ import { Modal, View, Text, TouchableOpacity, Image, StyleSheet, Dimensions } fr
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../constants/colors';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
+import { ScaledSheet, sz } from '../constants/scale';
 
 // ⭐ "MISSING FROM DOWNLOAD" VIEWER — ONE FOR THE THREE SCREENS (2026-12-07,
 // [universal-zip] decision (a), the user's "Yes": View + Retry on all three).
@@ -52,7 +53,7 @@ export function SkippedPhotosViewer({ visible, photos, retryCount, onRetry, onCl
         {photos.length === 0 && (
           <View style={styles.body}>
             <Text style={styles.filename}>These photos are no longer available to show.</Text>
-            <TouchableOpacity style={[styles.actionBtn, { marginTop: 16 }]} onPress={onClose}>
+            <TouchableOpacity style={[styles.actionBtn, { marginTop: sz(16) }]} onPress={onClose}>
               <Text style={styles.actionText}>Close</Text>
             </TouchableOpacity>
           </View>
@@ -98,7 +99,7 @@ export function SkippedPhotosViewer({ visible, photos, retryCount, onRetry, onCl
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 8, borderBottomWidth: 0.5, borderBottomColor: '#1a1a1a' },
   title: { fontSize: 14, fontWeight: '600', color: Colors.white, flex: 1 },
@@ -113,4 +114,5 @@ const styles = StyleSheet.create({
   actions: { paddingHorizontal: 20, paddingBottom: 32, gap: 10 },
   actionBtn: { borderWidth: 0.5, borderColor: Colors.cardBorder, borderRadius: 12, padding: 14, alignItems: 'center', ...PAGE_BUTTON, ...QUIET_BUTTON },
   actionText: { fontSize: 14, fontWeight: '600', color: Colors.white, ...PAGE_BUTTON_TEXT },
-});
+// KEEP as written (2026-12-18, the size rule — constants/scale.ts): screen-width based.
+}, { thumb: true, thumbPlaceholder: true });

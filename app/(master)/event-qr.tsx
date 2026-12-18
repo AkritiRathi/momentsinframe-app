@@ -10,6 +10,7 @@ import { Colors } from '../../constants/colors';
 
 import { BackArrow } from '../../components/NavIcons';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT, QUIET_BUTTON_FILL } from '../../constants/buttons';
+import { ScaledSheet } from '../../constants/scale';
 export default function EventQRScreen() {
   const router = useRouter();
   const { name, join_code } = useLocalSearchParams<{ name: string; join_code: string }>();
@@ -100,7 +101,7 @@ export default function EventQRScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   back: { padding: 20, paddingBottom: 0 },
   backText: { fontSize: 24, color: Colors.textMuted },

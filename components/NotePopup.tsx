@@ -6,6 +6,7 @@ import HintTextInput from './HintTextInput';
 import { alertStyles } from '../lib/useAlert';
 import { Colors } from '../constants/colors';
 import { NOTE_MAX } from '../lib/reports';
+import { ScaledSheet } from '../constants/scale';
 
 // ⭐ A POP-UP WITH A NOTE BOX (2026-11-30, Report a photo): the report pop-up
 // and Keep / Remove in Reported Photos. The look is the app's standard pop-up
@@ -101,7 +102,7 @@ export default function NotePopup({ title, message, hint, buttons, onCancel, bus
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   // Just under the standard pop-up (300), so a second question shows on top.
   overlay: { zIndex: 290, alignItems: 'stretch' },
   fill: { flex: 1 },

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Switch, SwitchProps } from 'react-native';
 import { Colors } from '../constants/colors';
+import { sz } from '../constants/scale';
 
 // ⭐ THE ON/OFF SWITCH — ONE place for every screen (2026-12-17, the Look group,
 // point 29; the user: "any universal function to be used for this change must
@@ -15,10 +16,14 @@ import { Colors } from '../constants/colors';
 //
 // To change how the switch looks: change it HERE, once.
 
-const W = 51;      // the iPhone switch's size
-const H = 31;
-const KNOB = 27;
-const PAD = 2;
+// The iPhone switch's size (51 x 31, knob 27), through the one size rule (constants/scale.ts,
+// 2026-12-18) so the drawn switch matches the rest of the screen on a narrow Android phone.
+// Scaled ONCE here (this file keeps a plain StyleSheet); H is built from the knob so the knob
+// stays centred after rounding.
+const KNOB = sz(27);
+const PAD = sz(2);
+const H = KNOB + PAD * 2;
+const W = sz(51);
 
 export default function AppSwitch(props: SwitchProps) {
   if (Platform.OS !== 'android') return <Switch {...props} />;

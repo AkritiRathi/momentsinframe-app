@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../constants/colors';
 import { POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
+import { ScaledSheet } from '../constants/scale';
 
 export const SLOW_AFTER_MS = 5000;
 export const SLOW_TEXT = 'Slow connection — still trying…';
@@ -41,7 +42,7 @@ export function WaitCover({ onCancel, label }: { onCancel?: () => void; label?: 
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   wrap: { alignItems: 'center', justifyContent: 'center', paddingVertical: 16 },
   label: { marginTop: 14, fontSize: 15, fontWeight: '600', color: Colors.white },
   slow: { marginTop: 10, fontSize: 13, color: Colors.textMuted },

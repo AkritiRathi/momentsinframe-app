@@ -18,6 +18,7 @@ import {
 } from '../lib/api';
 import ButtonRow from './ButtonRow';
 import { PAGE_BUTTON, PAGE_BUTTON_TEXT, POPUP_BUTTON, POPUP_BUTTON_TEXT, QUIET_BUTTON } from '../constants/buttons';
+import { ScaledSheet, sz } from '../constants/scale';
 
 // ⭐ YOUR DETAILS — a full page that slides in (2026-12-05, the user's "Yes"
 // to the Your Details plan, points 1, 2 and 5; memory
@@ -314,7 +315,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
     }}>
       <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <SettingsHeader title="Your Details" onBack={() => leave('close')} />
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 24 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: sz(24) }}>
           <Text style={styles.label}>FIRST NAME</Text>
           <HintTextInput
             style={[styles.input, missing.first && styles.inputMissing]}
@@ -367,7 +368,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
 
           {/* Listed Organisers only, app only (the website never shows it). */}
           {isWhitelisted && hasPassword !== null && (
-            <View style={{ marginTop: 20 }}>
+            <View style={{ marginTop: sz(20) }}>
               <NavRow
                 label={hasPassword ? 'Change password' : 'Create password'}
                 onPress={() => openPw(hasPassword ? 'change' : 'create')}
@@ -438,7 +439,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
                 <View style={styles.pwRow}>
                   <HintTextInput
                     containerStyle={{ flex: 1 }}
-                    style={[styles.pwInput, { textAlign: 'center', letterSpacing: 6, fontSize: 20 }]}
+                    style={[styles.pwInput, { textAlign: 'center', letterSpacing: sz(6), fontSize: sz(20) }]}
                     value={code}
                     onChangeText={v => { setCode(v.replace(/[^0-9]/g, '').slice(0, 6)); setCodeMsg(''); }}
                     hint="6-digit code"
@@ -502,7 +503,7 @@ export default function YourDetailsPage({ visible, profile, isWhitelisted, onClo
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   screen: { flex: 1, backgroundColor: Colors.background, paddingHorizontal: SETTINGS_PAGE_MARGIN },
   label: { fontSize: 11, fontWeight: '700', letterSpacing: 1.2, color: Colors.accent, marginTop: 16, marginBottom: 6 },
   input: { backgroundColor: '#1A1A1A', borderWidth: 0.5, borderColor: '#2A2A2A', borderRadius: 8, paddingVertical: 14, paddingHorizontal: 12, fontSize: 16, color: Colors.white },

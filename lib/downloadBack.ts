@@ -25,19 +25,39 @@ export function stopDownloadNow(cancelled: Ref<boolean>, zipAbort: Ref<AbortCont
 
 type ShowAlert = (title: string, message?: string, buttons?: { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void }[]) => void;
 
+// ⛔ ANDROID ASKS THE LAST-ADDED BACK STEP FIRST (2026-12-18, found on the Samsung:
+// "No question is asked"). A screen's own Back step (untick, then leave / close the
+// app) is added after this one whenever a pop-up closes, so this question never had
+// its turn. So each screen's own Back step must begin with
+//   if (backDuringDownload()) return true;
+// The listener here is only for the moments a screen has no Back step of its own.
+//
+// askStopDownload = the same question for the download box's Cancel button, on both
+// phones (2026-12-18, the user: "there is no question asked - it just canceled in one
+// click" → "Yes to all"). The download carries on until "Stop download" is tapped.
 export function useBackDuringDownload(downloading: boolean, isAlertVisible: boolean, showAlert: ShowAlert, stop: () => void) {
-  const stopRef = useRef(stop);
-  stopRef.current = stop;
+  const now = useRef({ downloading, isAlertVisible, showAlert, stop });
+  now.current = { downloading, isAlertVisible, showAlert, stop };
+
+  const askStopDownload = useCallback(() => {
+    now.current.showAlert('Stop download?', 'Photos already saved stay on your phone.', [
+      { text: 'Stop download', style: 'destructive', onPress: () => { if (now.current.downloading) now.current.stop(); } },
+      { text: 'Keep downloading', style: 'cancel' },
+    ]);
+  }, []);
+
+  /** Back while downloading: asks, and true = handled. A pop-up on top is the caller's business (false). */
+  const backDuringDownload = useCallback((): boolean => {
+    if (!now.current.downloading || now.current.isAlertVisible) return false;
+    askStopDownload();
+    return true;
+  }, [askStopDownload]);
+
   useFocusEffect(useCallback(() => {
-    if (!downloading) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (isAlertVisible) return true; // the pop-up on top handles Back itself
-      showAlert('Stop download?', 'Photos already saved stay on your phone.', [
-        { text: 'Stop download', style: 'destructive', onPress: () => stopRef.current() },
-        { text: 'Keep downloading', style: 'cancel' },
-      ]);
-      return true;
-    });
+    if (!downloading || isAlertVisible) return; // a pop-up on top handles Back itself
+    const sub = BackHandler.addEventListener('hardwareBackPress', backDuringDownload);
     return () => sub.remove();
-  }, [downloading, isAlertVisible])); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [downloading, isAlertVisible, backDuringDownload]));
+
+  return { backDuringDownload, askStopDownload };
 }

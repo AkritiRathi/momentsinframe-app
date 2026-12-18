@@ -1,5 +1,6 @@
 import { StyleProp, StyleSheet, Text, TextStyle, View } from 'react-native';
 import { Colors } from '../constants/colors';
+import { ScaledSheet, sz } from '../constants/scale';
 
 // ⭐ THE ONE WAY THE APP DESCRIBES A PERSON IN A LIST (the user, 2026-10-31:
 // "I want the display of the name in the Allowed Guests to be the same as in
@@ -40,20 +41,20 @@ export function PersonLines({ name, contactName, phone, photoCount, blocked, rem
       {photoCount != null ? (
         <View style={styles.nameLine}>
           {nameText}
-          <Text style={[styles.sub, { marginLeft: 6 }, subStyle, blocked && styles.blocked]}>· {photoCount} {photoCount === 1 ? 'photo' : 'photos'}</Text>
+          <Text style={[styles.sub, { marginLeft: sz(6) }, subStyle, blocked && styles.blocked]}>· {photoCount} {photoCount === 1 ? 'photo' : 'photos'}</Text>
         </View>
       ) : nameText}
       <Text style={[styles.sub, subStyle, blocked && styles.blocked]}>{contactName || 'Number not in contacts'}</Text>
       <View style={styles.line}>
         <Text style={[styles.sub, subStyle, blocked && styles.blocked]}>{phone}</Text>
-        {blocked && <Text style={[styles.badge, { marginLeft: 6 }]}>· BLOCKED</Text>}
-        {!blocked && removed && <Text style={[styles.badge, { marginLeft: 6 }]}>· REMOVED</Text>}
+        {blocked && <Text style={[styles.badge, { marginLeft: sz(6) }]}>· BLOCKED</Text>}
+        {!blocked && removed && <Text style={[styles.badge, { marginLeft: sz(6) }]}>· REMOVED</Text>}
       </View>
     </>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = ScaledSheet.create({
   line: { flexDirection: 'row', alignItems: 'center' },
   nameLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   name: { fontSize: 14, fontWeight: '700', color: Colors.white, flexShrink: 1 },
